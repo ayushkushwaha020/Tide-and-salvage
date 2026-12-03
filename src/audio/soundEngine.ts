@@ -95,7 +95,7 @@ class SoundEngine {
     osc.stop(startTime + duration + 0.01);
   }
 
-  public playSkimPop(isMotorized: boolean) {
+  public playSkimPop(isMotorized: boolean, combo = 1) {
     const nowMs = performance.now();
     if (nowMs - this.lastSkimSoundAt < (isMotorized ? 110 : 190)) return;
 
@@ -127,7 +127,8 @@ class SoundEngine {
     };
     src.start(now, 0, duration);
 
-    this.playTone(ctx, 'sine', 520 + Math.random() * 140, 820, now, 0.07, 0.035);
+    const pitchBoost = Math.min(480, Math.max(0, combo - 1) * 28);
+    this.playTone(ctx, 'sine', 520 + pitchBoost + Math.random() * 90, 820 + pitchBoost, now, 0.07, 0.035);
   }
 
   public playRecycle() {

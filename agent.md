@@ -12,9 +12,10 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `1`
+- **Total Commits:** `2`
 - **Recorded History:**
-  1. `HEAD` (`feat: initialize Tide & Salvage 3D ocean skimmer game`) | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Initial playable 3D ocean-cleaning browser game with 15 zones, 5 vessels, autonomous skimmer drone, reef fish restoration, sonar skill tree, mobile touch controls, and Render config
+  1. `6338d60` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Tide & Salvage 3D ocean skimmer game` (`31` files, `8,039` insertions)
+  2. `HEAD` (`feat: polish Tide & Salvage with caustics, coral bloom, combo, dock LED board, radar, and Vitest suite`) | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Added procedural ocean caustic/dock textures & `DockDisplayBoard`, blooming coral reef clusters, 5 distinct vessel silhouettes + stern props, vacuum suction pull, rising-pitch skim combo (`2x+`), dock distance indicator & mini-radar HUD, and Vitest unit tests
 
 ---
 
@@ -22,6 +23,7 @@
 ```bash
 npm ci
 npx tsc -b
+npm test
 npm run dev -- --port 5173
 npm run build
 ```

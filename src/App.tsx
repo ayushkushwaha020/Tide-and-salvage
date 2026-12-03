@@ -58,6 +58,12 @@ const INITIAL_STATS: GameStatsSnapshot = {
   effectivePricePerKg: 1.2,
   effectiveSpeed: 7.2,
   reefFishCount: 4,
+  skimCombo: 0,
+  boatX: 0,
+  boatZ: 7.5,
+  boatYaw: Math.PI,
+  zoneRadius: 24,
+  dockDistance: 7.5,
 };
 
 function readInitialHudScale(): number {

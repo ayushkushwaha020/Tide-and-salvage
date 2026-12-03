@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { VESSEL_MAP } from '../data/gameData';
 import { VesselId } from '../types/game';
 import { DOCK_INTERACT_RADIUS, DOCK_POS } from './oceanField';
+import { createDockPlankTexture, DockDisplayBoard } from './proceduralTextures';
 
 export class SalvageBoatRig {
   public readonly root = new THREE.Group();
@@ -9,6 +10,7 @@ export class SalvageBoatRig {
   private cargoPile!: THREE.Mesh;
   private boomRing!: THREE.Mesh;
   private intakeRotor: THREE.Object3D | null = null;
+  private sternProp: THREE.Object3D | null = null;
   private tiltTarget = 0;
 
   constructor() {
@@ -17,7 +19,7 @@ export class SalvageBoatRig {
   }
 
   private buildRing() {
-    const geo = new THREE.RingGeometry(0.92, 1.0, 44);
+    const geo = new THREE.RingGeometry(0.92, 1.0, 48);
     geo.rotateX(-Math.PI / 2);
     this.boomRing = new THREE.Mesh(
       geo,
@@ -40,35 +42,37 @@ export class SalvageBoatRig {
       this.hullGroup.remove(this.hullGroup.children[0]);
     }
     this.intakeRotor = null;
+    this.sternProp = null;
 
     const def = VESSEL_MAP[vesselId];
     const hullMat = new THREE.MeshLambertMaterial({ color: def.color });
-    const deckMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
-    const trimMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+    const deckMat = new THREE.MeshLambertMaterial({ color: 0xf1f5f9 });
+    const trimMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
     const glassMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const accentMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
 
     const isCatamaran = vesselId === 'catamaran' || vesselId === 'guardian';
     const scale =
       vesselId === 'skiff'
         ? 0.9
         : vesselId === 'catamaran'
-          ? 1.05
+          ? 1.08
           : vesselId === 'trawler'
-            ? 1.15
+            ? 1.18
             : vesselId === 'sweeper'
-              ? 1.25
-              : 1.4;
+              ? 1.28
+              : 1.44;
 
     if (isCatamaran) {
-      const pontoonGeo = new THREE.BoxGeometry(0.42 * scale, 0.34, 2.7 * scale);
-      for (const px of [-0.62 * scale, 0.62 * scale]) {
+      const pontoonGeo = new THREE.BoxGeometry(0.42 * scale, 0.34, 2.75 * scale);
+      for (const px of [-0.64 * scale, 0.64 * scale]) {
         const p = new THREE.Mesh(pontoonGeo, hullMat);
         p.position.set(px, 0.14, 0);
         p.castShadow = true;
         this.hullGroup.add(p);
       }
       const deck = new THREE.Mesh(
-        new THREE.BoxGeometry(1.55 * scale, 0.14, 2.2 * scale),
+        new THREE.BoxGeometry(1.62 * scale, 0.14, 2.25 * scale),
         deckMat,
       );
       deck.position.set(0, 0.34, 0);
@@ -76,53 +80,64 @@ export class SalvageBoatRig {
       this.hullGroup.add(deck);
     } else {
       const hull = new THREE.Mesh(
-        new THREE.BoxGeometry(1.35 * scale, 0.44, 2.5 * scale),
+        new THREE.BoxGeometry(1.38 * scale, 0.44, 2.55 * scale),
         hullMat,
       );
       hull.position.set(0, 0.18, 0);
       hull.castShadow = true;
       this.hullGroup.add(hull);
 
-      const bow = new THREE.Mesh(
-        new THREE.ConeGeometry(0.75 * scale, 0.9 * scale, 4),
-        hullMat,
-      );
+      const bow = new THREE.Mesh(new THREE.ConeGeometry(0.76 * scale, 0.92 * scale, 4), hullMat);
       bow.rotation.x = Math.PI / 2;
       bow.rotation.y = Math.PI / 4;
       bow.scale.set(1.1, 1, 0.45);
-      bow.position.set(0, 0.2, -1.55 * scale);
+      bow.position.set(0, 0.2, -1.58 * scale);
       this.hullGroup.add(bow);
     }
 
-    // Cabin wheelhouse (aft)
-    const cabin = new THREE.Mesh(
-      new THREE.BoxGeometry(0.85 * scale, 0.65, 0.85 * scale),
-      deckMat,
-    );
-    cabin.position.set(0, 0.68, 0.55 * scale);
+    // Cabin wheelhouse
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.86 * scale, 0.66, 0.88 * scale), deckMat);
+    cabin.position.set(0, 0.68, 0.56 * scale);
     cabin.castShadow = true;
     this.hullGroup.add(cabin);
 
-    const visor = new THREE.Mesh(
-      new THREE.BoxGeometry(0.74 * scale, 0.26, 0.1),
-      glassMat,
-    );
-    visor.position.set(0, 0.78, 0.55 * scale - 0.42 * scale);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.75 * scale, 0.26, 0.1), glassMat);
+    visor.position.set(0, 0.78, 0.56 * scale - 0.43 * scale);
     this.hullGroup.add(visor);
 
-    // Bow skimmer intake bar / rotor
-    const bar = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.11, 0.11, 1.3 * scale, 10),
-      trimMat,
-    );
+    // Tier-specific visual flair
+    if (vesselId === 'trawler' || vesselId === 'guardian') {
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.1, 8), trimMat);
+      mast.position.set(0, 1.35, 0.56 * scale);
+      this.hullGroup.add(mast);
+    }
+    if (vesselId === 'sweeper' || vesselId === 'guardian') {
+      // Twin forward magnetic/skimmer outrigger arms
+      const armGeo = new THREE.BoxGeometry(0.14, 0.12, 1.2 * scale);
+      for (const sx of [-0.95 * scale, 0.95 * scale]) {
+        const arm = new THREE.Mesh(armGeo, accentMat);
+        arm.position.set(sx, 0.28, -1.1 * scale);
+        arm.rotation.y = sx < 0 ? 0.28 : -0.28;
+        this.hullGroup.add(arm);
+      }
+    }
+
+    // Bow skimmer intake rotor
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1.35 * scale, 10), trimMat);
     bar.rotation.z = Math.PI / 2;
-    bar.position.set(0, 0.18, -1.25 * scale);
+    bar.position.set(0, 0.18, -1.28 * scale);
     this.hullGroup.add(bar);
     this.intakeRotor = bar;
 
-    // Cargo hold scrap pile (scales up with hold ratio)
+    // Stern outboard propeller
+    const prop = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.08, 0.06), accentMat);
+    prop.position.set(0, 0.08, 1.45 * scale);
+    this.hullGroup.add(prop);
+    this.sternProp = prop;
+
+    // Cargo pile
     this.cargoPile = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(0.45 * scale, 0),
+      new THREE.DodecahedronGeometry(0.46 * scale, 0),
       new THREE.MeshLambertMaterial({ color: 0xfacc15 }),
     );
     this.cargoPile.position.set(0, 0.48, -0.35 * scale);
@@ -143,7 +158,6 @@ export class SalvageBoatRig {
       firstPerson: boolean;
     },
   ) {
-    // Wave bobbing & pitch/roll banking
     const bob = Math.sin(elapsed * 2.4) * 0.06 + Math.cos(elapsed * 1.7) * 0.03;
     this.hullGroup.position.y = bob;
     this.hullGroup.rotation.x = -opts.speedNorm * 0.06 + Math.cos(elapsed * 2.1) * 0.025;
@@ -151,9 +165,8 @@ export class SalvageBoatRig {
     this.hullGroup.rotation.z += (this.tiltTarget - this.hullGroup.rotation.z) * (1 - Math.exp(-8 * dt));
     this.hullGroup.visible = !opts.firstPerson;
 
-    if (this.intakeRotor) {
-      this.intakeRotor.rotation.x += dt * (opts.isSkimming ? 14 : 2.5);
-    }
+    if (this.intakeRotor) this.intakeRotor.rotation.x += dt * (opts.isSkimming ? 14 : 2.5);
+    if (this.sternProp) this.sternProp.rotation.z += dt * (opts.speedNorm > 0 ? 28 : 4);
 
     if (opts.holdRatio > 0.02) {
       this.cargoPile.visible = true;
@@ -196,41 +209,43 @@ export interface OceanEnvironmentProps {
   fishAngles: Float32Array;
   fishRadii: Float32Array;
   fishSpeeds: Float32Array;
+  coralMesh: THREE.InstancedMesh;
+  coralCoords: { x: number; z: number; scale: number }[];
+  dockBoard: DockDisplayBoard;
   dispose: () => void;
 }
 
 export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps {
   const created: THREE.Object3D[] = [];
   const dummy = new THREE.Object3D();
+  const plankTex = createDockPlankTexture();
 
-  // 1. Floating Recycling Dock at (0, 0, 0)
+  // 1. Floating Recycling Dock + LED Harbor Board
   const dock = new THREE.Group();
   dock.position.set(DOCK_POS.x, 0, DOCK_POS.z);
   created.push(dock);
 
-  const woodMat = new THREE.MeshLambertMaterial({ color: 0x92400e });
+  const woodMat = new THREE.MeshLambertMaterial({ map: plankTex });
   const steelMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
   const accentMat = new THREE.MeshLambertMaterial({ color: 0x06b6d4 });
   const yellowMat = new THREE.MeshLambertMaterial({ color: 0xf59e0b });
 
-  const platform = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.5, 6.4), woodMat);
+  const platform = new THREE.Mesh(new THREE.BoxGeometry(6.6, 0.5, 6.6), woodMat);
   platform.position.y = 0.2;
   platform.receiveShadow = true;
   platform.castShadow = true;
   dock.add(platform);
 
-  // Corner flotation pontoons
-  const floatGeo = new THREE.CylinderGeometry(0.45, 0.45, 6.6, 10);
+  const floatGeo = new THREE.CylinderGeometry(0.45, 0.45, 6.8, 10);
   floatGeo.rotateZ(Math.PI / 2);
-  for (const fz of [-2.8, 2.8]) {
+  for (const fz of [-2.9, 2.9]) {
     const f = new THREE.Mesh(floatGeo, yellowMat);
     f.position.set(0, 0.05, fz);
     dock.add(f);
   }
 
-  // Recycling Hopper Silo & Crane Arm
   const silo = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.3, 3.2, 12), accentMat);
-  silo.position.set(-1.3, 1.85, -1.3);
+  silo.position.set(-1.4, 1.85, -1.4);
   silo.castShadow = true;
   dock.add(silo);
 
@@ -245,10 +260,31 @@ export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps
   dock.add(craneArm);
 
   const radarSpinner = new THREE.Group();
-  radarSpinner.position.set(-1.3, 3.65, -1.3);
-  const radarBar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.12, 0.16), yellowMat);
-  radarSpinner.add(radarBar);
+  radarSpinner.position.set(-1.4, 3.65, -1.4);
+  radarSpinner.add(new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.12, 0.16), yellowMat));
   dock.add(radarSpinner);
+
+  // Harbor LED Billboard
+  const dockBoard = new DockDisplayBoard();
+  const boardFrame = new THREE.Mesh(
+    new THREE.BoxGeometry(2.6, 1.35, 0.14),
+    steelMat,
+  );
+  boardFrame.position.set(1.6, 1.65, 1.8);
+  boardFrame.rotation.y = -Math.PI * 0.2;
+  dock.add(boardFrame);
+
+  const boardScreen = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.4, 1.15),
+    new THREE.MeshBasicMaterial({ map: dockBoard.texture }),
+  );
+  boardScreen.position.set(
+    1.6 - Math.sin(Math.PI * 0.2) * 0.09,
+    1.65,
+    1.8 + Math.cos(Math.PI * 0.2) * 0.09,
+  );
+  boardScreen.rotation.y = -Math.PI * 0.2;
+  dock.add(boardScreen);
 
   const dockRingGeo = new THREE.RingGeometry(DOCK_INTERACT_RADIUS - 0.2, DOCK_INTERACT_RADIUS, 44);
   dockRingGeo.rotateX(-Math.PI / 2);
@@ -266,7 +302,7 @@ export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps
   dock.add(dockRing);
   scene.add(dock);
 
-  // 2. Distant Tropical Atoll Islands (InstancedMesh -> 2 draw calls)
+  // 2. Distant Tropical Atoll Islands
   const islandCount = 12;
   const sandGeo = new THREE.ConeGeometry(8, 2.6, 8);
   const sandMat = new THREE.MeshLambertMaterial({ color: 0xe7c98e });
@@ -298,8 +334,36 @@ export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps
   scene.add(islandSand, islandPalm);
   created.push(islandSand, islandPalm);
 
-  // 3. Swimming Reef Fish Schools (appear as ocean gets cleaner!)
-  const maxFish = 90;
+  // 3. Blooming Coral Reef Clusters (appear underwater/surface as zones clear!)
+  const coralCount = 84;
+  const coralGeo = new THREE.DodecahedronGeometry(0.45, 0);
+  const coralMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const coralMesh = new THREE.InstancedMesh(coralGeo, coralMat, coralCount);
+  coralMesh.frustumCulled = false;
+  const coralCoords: { x: number; z: number; scale: number }[] = [];
+  const cCol = new THREE.Color();
+  const coralColors = [0xf472b6, 0xfb7185, 0xc084fc, 0x2dd4bf, 0xfbbf24];
+  for (let i = 0; i < coralCount; i++) {
+    const a = i * 2.39996 + 0.4;
+    const r = 9 + (i / coralCount) * 145;
+    coralCoords.push({
+      x: Math.cos(a) * r,
+      z: Math.sin(a) * r,
+      scale: 0.7 + (i % 5) * 0.25,
+    });
+    cCol.setHex(coralColors[i % coralColors.length]);
+    coralMesh.setColorAt(i, cCol);
+    dummy.scale.set(0, 0, 0);
+    dummy.updateMatrix();
+    coralMesh.setMatrixAt(i, dummy.matrix);
+  }
+  coralMesh.instanceMatrix.needsUpdate = true;
+  if (coralMesh.instanceColor) coralMesh.instanceColor.needsUpdate = true;
+  scene.add(coralMesh);
+  created.push(coralMesh);
+
+  // 4. Swimming Reef Fish Schools
+  const maxFish = 96;
   const fishGeo = new THREE.ConeGeometry(0.14, 0.55, 5);
   fishGeo.rotateX(Math.PI / 2);
   const fishMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
@@ -312,7 +376,7 @@ export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps
   const palette = [0xf97316, 0xfacc15, 0x22d3ee, 0xf472b6, 0x38bdf8];
   for (let i = 0; i < maxFish; i++) {
     fishAngles[i] = (i / maxFish) * Math.PI * 2 * 3;
-    fishRadii[i] = 8 + (i % 15) * 4.2 + Math.random() * 2;
+    fishRadii[i] = 8 + (i % 15) * 4.5 + Math.random() * 2;
     fishSpeeds[i] = 0.25 + (i % 5) * 0.08;
     fColor.setHex(palette[i % palette.length]);
     fishMesh.setColorAt(i, fColor);
@@ -325,7 +389,7 @@ export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps
   scene.add(fishMesh);
   created.push(fishMesh);
 
-  // 4. Drifting Sunlit Clouds (1 InstancedMesh)
+  // 5. Drifting Sunlit Clouds
   const clouds = new THREE.Group();
   created.push(clouds);
   const cloudMat = new THREE.MeshBasicMaterial({
@@ -369,6 +433,8 @@ export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps
     }
     geos.forEach((g) => g.dispose());
     mats.forEach((m) => m.dispose());
+    plankTex.dispose();
+    dockBoard.texture.dispose();
   };
 
   return {
@@ -379,6 +445,9 @@ export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps
     fishAngles,
     fishRadii,
     fishSpeeds,
+    coralMesh,
+    coralCoords,
+    dockBoard,
     dispose,
   };
 }

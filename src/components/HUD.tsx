@@ -95,6 +95,11 @@ export const HUD: React.FC<HUDProps> = ({
               {stats.holdKg.toFixed(1)}/{stats.holdCapacity.toFixed(1)}kg
             </span>
             {stats.hasDrone && <Bot className="h-3.5 w-3.5 text-emerald-300" />}
+            {stats.skimCombo >= 2 && (
+              <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-black text-amber-300">
+                {stats.skimCombo}x
+              </span>
+            )}
           </div>
         ) : (
           <div className="pointer-events-auto hidden w-64 rounded-2xl border border-slate-700/60 bg-slate-950/75 p-3.5 shadow-xl backdrop-blur-md sm:block">
@@ -366,6 +371,13 @@ export const HUD: React.FC<HUDProps> = ({
       {/* Bottom Dock & Prompts */}
       <div className="relative z-30 flex flex-col items-center gap-2">
         <div className="flex flex-wrap items-center justify-center gap-2">
+          {stats.isPlaying && holdPct >= 85 && !stats.nearDock && (
+            <div className="flex items-center gap-1.5 rounded-full border border-emerald-400/50 bg-emerald-950/80 px-3 py-1 text-[11px] font-bold text-emerald-200 shadow-lg backdrop-blur-md">
+              <Anchor className="h-3.5 w-3.5 text-emerald-400" />
+              Dock {Math.round(stats.dockDistance)}m
+            </div>
+          )}
+
           {stats.nearDock && stats.holdKg > 0.05 && (
             <button
               type="button"
@@ -385,6 +397,27 @@ export const HUD: React.FC<HUDProps> = ({
             </div>
           )}
         </div>
+
+        {/* Mini-Radar during active play */}
+        {stats.isPlaying && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed left-3 bottom-3 hidden h-20 w-20 rounded-full border border-cyan-400/35 bg-slate-950/65 shadow-lg backdrop-blur-md sm:block"
+          >
+            <div className="absolute inset-2 rounded-full border border-dashed border-rose-400/35" />
+            <div
+              title="Dock"
+              className="absolute top-1/2 left-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-400"
+            />
+            <div
+              className="absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-cyan-300 shadow"
+              style={{
+                left: `${50 + (stats.boatX / Math.max(1, stats.zoneRadius)) * 38}%`,
+                top: `${50 + (stats.boatZ / Math.max(1, stats.zoneRadius)) * 38}%`,
+              }}
+            />
+          </div>
+        )}
 
         {!(stats.isTouchDevice && stats.isPlaying) && (
           <div className="pointer-events-auto flex w-full max-w-[min(28rem,calc(100vw-1.5rem))] items-center gap-3 rounded-2xl border border-slate-700/50 bg-slate-950/65 px-3.5 py-2 shadow-xl backdrop-blur-md">

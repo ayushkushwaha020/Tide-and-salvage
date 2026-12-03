@@ -21,6 +21,7 @@ import {
   VesselId,
 } from '../types/game';
 import { buildOceanEnvironment, OceanEnvironmentProps, SalvageBoatRig } from './boatAndProps';
+import { createOceanWaterTexture } from './proceduralTextures';
 import {
   DOCK_INTERACT_RADIUS,
   DOCK_POS,
@@ -120,6 +121,7 @@ export class OceanScene {
   private buoyGroup = new THREE.Group();
   private oceanMesh!: THREE.Mesh;
   private oceanMat!: THREE.MeshLambertMaterial;
+  private oceanTex!: THREE.CanvasTexture;
   private skyMesh!: THREE.Mesh;
   private sunLight!: THREE.DirectionalLight;
 
@@ -203,6 +205,8 @@ export class OceanScene {
   private overdriveActive = 0;
   private overdriveCooldown = 0;
   private sanctuaryAccum = 0;
+  private skimCombo = 0;
+  private skimComboTimer = 0;
   private saveTimer = 0;
   private uiSyncTimer = 0;
   private relicCheckTimer = 0;
@@ -641,7 +645,8 @@ export class OceanScene {
 
     const oceanGeo = new THREE.PlaneGeometry(700, 700, 1, 1);
     oceanGeo.rotateX(-Math.PI / 2);
-    this.oceanMat = new THREE.MeshLambertMaterial({ color: 0x134e4a });
+    this.oceanTex = createOceanWaterTexture();
+    this.oceanMat = new THREE.MeshLambertMaterial({ color: 0x134e4a, map: this.oceanTex });
     this.oceanMesh = new THREE.Mesh(oceanGeo, this.oceanMat);
     this.oceanMesh.receiveShadow = true;
     this.scene.add(this.oceanMesh);
@@ -1339,6 +1344,7 @@ export class OceanScene {
     this.debrisMat?.dispose();
     disposeObjectTree(this.buoyGroup);
     disposeObjectTree(this.oceanMesh);
+    this.oceanTex?.dispose();
     disposeObjectTree(this.skyMesh);
     if (this.particleMesh) {
       this.particleMesh.geometry.dispose();
@@ -1419,6 +1425,10 @@ export class OceanScene {
   private updateTimers(dt: number) {
     if (this.overdriveActive > 0) this.overdriveActive = Math.max(0, this.overdriveActive - dt);
     if (this.overdriveCooldown > 0) this.overdriveCooldown = Math.max(0, this.overdriveCooldown - dt);
+    if (this.skimComboTimer > 0) {
+      this.skimComboTimer -= dt;
+      if (this.skimComboTimer <= 0) this.skimCombo = 0;
+    }
 
     if ((this.skills.reef_sanctuary || 0) >= 1 && this.clearedPctCache > 1) {
       this.sanctuaryAccum += dt;
@@ -1551,7 +1561,8 @@ export class OceanScene {
       (this.skills.log_shredder || 0) * 0.12 + (this.skills.log_buoylink || 0) * 0.4,
     );
     const maxRaw = space / Math.max(0.3, 1 - autoRatio);
-    const budget = Math.min(this.getEffectiveSkimRate() * dt, maxRaw);
+    const comboMult = 1 + Math.min(0.4, Math.max(0, this.skimCombo - 1) * 0.04);
+    const budget = Math.min(this.getEffectiveSkimRate() * comboMult * dt, maxRaw);
 
     const { kgSkimmed, changedByZone } = this.field.skimAt(
       this.currentZone,
@@ -1563,6 +1574,9 @@ export class OceanScene {
 
     if (kgSkimmed > 0) {
       this.isSkimmingNow = true;
+      this.skimComboTimer = 2.2;
+      if (this.skimCombo < 12) this.skimCombo += 1;
+
       const autoKg = kgSkimmed * autoRatio;
       this.holdKg = Math.min(cap, this.holdKg + (kgSkimmed - autoKg));
       if (autoKg > 0) {
@@ -1576,13 +1590,20 @@ export class OceanScene {
         const data = this.field.zones.get(z);
         const slot = this.renderedZones.get(z);
         if (!data || !slot) continue;
-        for (const idx of indices) this.updateSingleDebris(data, slot, idx);
+        for (const idx of indices) {
+          // Vacuum suction pull: gently pull partially-skimmed debris toward boat bow
+          if (data.mass[idx] > 0.001) {
+            data.posX[idx] += (this.boatPos.x - data.posX[idx]) * Math.min(0.45, dt * 6);
+            data.posZ[idx] += (this.boatPos.z - data.posZ[idx]) * Math.min(0.45, dt * 6);
+          }
+          this.updateSingleDebris(data, slot, idx);
+        }
         slot.plasticMesh.instanceMatrix.needsUpdate = true;
         slot.drumMesh.instanceMatrix.needsUpdate = true;
         slot.crateMesh.instanceMatrix.needsUpdate = true;
       }
       this.clearedPctCache = this.field.getZoneClearedPct(this.currentZone);
-      soundEngine.playSkimPop(VESSEL_MAP[this.equippedVessel].isMotorized);
+      soundEngine.playSkimPop(VESSEL_MAP[this.equippedVessel].isMotorized, this.skimCombo);
       this.spawnParticles(this.boatPos.x, this.boatPos.z, 2, 0x38bdf8);
       this.checkZoneCompletion();
     } else {
@@ -1670,12 +1691,44 @@ export class OceanScene {
     (this.envProps.dockRing.material as THREE.MeshBasicMaterial).opacity =
       0.4 + Math.sin(elapsed * 3) * 0.18;
 
+    // Gentle scrolling water caustics
+    this.oceanTex.offset.x = (elapsed * 0.02) % 1;
+    this.oceanTex.offset.y = (elapsed * 0.014) % 1;
+
+    // Update live Harbor LED Billboard
+    const activeFish = this.getActiveFishCount();
+    this.envProps.dockBoard.update(
+      this.holdKg,
+      this.getEffectivePricePerKg(),
+      this.clearedPctCache,
+      activeFish,
+    );
+
     // Shift water color smoothly from murky green-teal to crystal turquoise as zone clears
     const cleanT = Math.min(1, (this.clearedPctCache + (this.currentZone - 1) * 15) / 100);
     this.oceanMat.color.lerpColors(this._murkyColor, this._cleanColor, cleanT);
 
+    // Bloom coral reef clusters around cleared zones
+    const coralTotal = this.envProps.coralCoords.length;
+    const activeCoral = Math.min(
+      coralTotal,
+      Math.max(6, (this.currentZone - 1) * 5 + Math.round((this.clearedPctCache / 100) * 10)),
+    );
+    for (let i = 0; i < coralTotal; i++) {
+      if (i < activeCoral) {
+        const c = this.envProps.coralCoords[i];
+        this.dummy.position.set(c.x, -0.08 + Math.sin(elapsed * 1.5 + i) * 0.03, c.z);
+        this.dummy.rotation.set(0, i * 0.5, 0);
+        this.dummy.scale.set(c.scale, c.scale * 0.85, c.scale);
+      } else {
+        this.dummy.scale.set(0, 0, 0);
+      }
+      this.dummy.updateMatrix();
+      this.envProps.coralMesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.envProps.coralMesh.instanceMatrix.needsUpdate = true;
+
     // Animate visible reef fish school proportionally to cleaned percentage
-    const activeFish = this.getActiveFishCount();
     for (let i = 0; i < this.envProps.fishRadii.length; i++) {
       if (i < activeFish) {
         const ang = this.envProps.fishAngles[i] + elapsed * this.envProps.fishSpeeds[i];
@@ -1811,6 +1864,12 @@ export class OceanScene {
       effectivePricePerKg: this.getEffectivePricePerKg(),
       effectiveSpeed: this.getEffectiveSpeed(),
       reefFishCount: this.getActiveFishCount(),
+      skimCombo: this.skimCombo,
+      boatX: this.boatPos.x,
+      boatZ: this.boatPos.z,
+      boatYaw: this.boatYaw,
+      zoneRadius: maxR,
+      dockDistance: distDock,
     });
   }
 }

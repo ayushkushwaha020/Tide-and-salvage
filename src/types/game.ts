@@ -118,4 +118,10 @@ export interface GameStatsSnapshot {
   effectivePricePerKg: number;
   effectiveSpeed: number;
   reefFishCount: number;
+  skimCombo: number;
+  boatX: number;
+  boatZ: number;
+  boatYaw: number;
+  zoneRadius: number;
+  dockDistance: number;
 }
