@@ -15,6 +15,10 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
     return { hasError: true, message: err?.message || 'Unexpected UI error' };
   }
 
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    console.error('[Tide & Salvage] Unhandled UI error:', error, info.componentStack);
+  }
+
   private handleReset = () => {
     try {
       localStorage.removeItem('tide_and_salvage_v1');

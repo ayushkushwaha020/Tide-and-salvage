@@ -85,6 +85,9 @@ function disposeObjectTree(root: THREE.Object3D) {
   const geos = new Set<THREE.BufferGeometry>();
   const mats = new Set<THREE.Material>();
   root.traverse((obj) => {
+    if (obj instanceof THREE.InstancedMesh) {
+      obj.dispose();
+    }
     if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
       if (obj.geometry) geos.add(obj.geometry);
       if (Array.isArray(obj.material)) obj.material.forEach((m) => mats.add(m));
@@ -120,9 +123,9 @@ export class OceanScene {
   private envProps!: OceanEnvironmentProps;
   private buoyGroup = new THREE.Group();
   private oceanMesh!: THREE.Mesh;
-  private oceanMat!: THREE.MeshPhongMaterial;
+  private oceanMat!: THREE.MeshLambertMaterial | THREE.MeshPhongMaterial;
   private oceanTex!: THREE.CanvasTexture;
-  private oceanBumpTex!: THREE.CanvasTexture;
+  private oceanBumpTex: THREE.CanvasTexture | null = null;
   private skyMesh!: THREE.Mesh;
   private sunLight!: THREE.DirectionalLight;
 
@@ -208,6 +211,12 @@ export class OceanScene {
   private sanctuaryAccum = 0;
   private skimCombo = 0;
   private skimComboTimer = 0;
+  private skimComboTickTimer = 0;
+  private dragOrbitActive = false;
+  private lastActiveCoral = -1;
+  private lastActiveFish = -1;
+  private lastShadowX = Number.NaN;
+  private lastShadowZ = Number.NaN;
   private saveTimer = 0;
   private uiSyncTimer = 0;
   private relicCheckTimer = 0;
@@ -550,6 +559,11 @@ export class OceanScene {
     this.overdriveActive = 0;
     this.overdriveCooldown = 0;
     this.sanctuaryAccum = 0;
+    this.skimCombo = 0;
+    this.skimComboTimer = 0;
+    this.skimComboTickTimer = 0;
+    this.lastActiveCoral = -1;
+    this.lastActiveFish = -1;
     this.keys.clear();
     this.touchMoveX = 0;
     this.touchMoveY = 0;
@@ -650,15 +664,22 @@ export class OceanScene {
     const oceanGeo = new THREE.PlaneGeometry(700, 700, 1, 1);
     oceanGeo.rotateX(-Math.PI / 2);
     this.oceanTex = createOceanWaterTexture();
-    this.oceanBumpTex = createOceanWaveBumpTexture();
-    this.oceanMat = new THREE.MeshPhongMaterial({
-      color: 0x134e4a,
-      map: this.oceanTex,
-      bumpMap: this.oceanBumpTex,
-      bumpScale: this.isLowPowerMobile ? 0.08 : 0.14,
-      specular: 0xbae6fd,
-      shininess: 78,
-    });
+    if (this.isLowPowerMobile) {
+      this.oceanMat = new THREE.MeshLambertMaterial({
+        color: 0x134e4a,
+        map: this.oceanTex,
+      });
+    } else {
+      this.oceanBumpTex = createOceanWaveBumpTexture();
+      this.oceanMat = new THREE.MeshPhongMaterial({
+        color: 0x134e4a,
+        map: this.oceanTex,
+        bumpMap: this.oceanBumpTex,
+        bumpScale: 0.14,
+        specular: 0xbae6fd,
+        shininess: 78,
+      });
+    }
     this.oceanMesh = new THREE.Mesh(oceanGeo, this.oceanMat);
     this.oceanMesh.receiveShadow = true;
     this.scene.add(this.oceanMesh);
@@ -861,6 +882,8 @@ export class OceanScene {
     this.particleMesh = new THREE.InstancedMesh(geo, mat, this.MAX_PARTICLES);
     this.particleMesh.frustumCulled = false;
     this.particleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this._pColor.setHex(0xffffff);
+    this.particleMesh.setColorAt(0, this._pColor);
     for (let i = 0; i < this.MAX_PARTICLES; i++) {
       this.dummy.scale.set(0, 0, 0);
       this.dummy.updateMatrix();
@@ -957,7 +980,7 @@ export class OceanScene {
     if (
       this.pendingZoneUnlock &&
       this.cash < ZONE_UNLOCK_COST &&
-      this.holdKg < 0.05 &&
+      this.holdKg <= 0.05 &&
       this.drone.carryKg < 0.05 &&
       (this.skills.reef_sanctuary || 0) < 1 &&
       !this.field.hasRemainingMassUpTo(this.currentZone)
@@ -991,6 +1014,9 @@ export class OceanScene {
     if (open) {
       this.keys.clear();
       this.touchBoost = false;
+      this.touchMoveX = 0;
+      this.touchMoveY = 0;
+      this.dragOrbitActive = false;
     }
     this.emitStats();
   }
@@ -1238,27 +1264,59 @@ export class OceanScene {
     }
     if (this.modalOpen) return;
 
+    if (e.code === 'Escape' && this.touchPlayActive) {
+      this.exitPlay();
+      return;
+    }
+
+    if (e.code === 'KeyM') {
+      this.onToggleMute?.();
+      return;
+    }
+    if (e.code === 'KeyV') {
+      const next: PovMode =
+        this.povMode === 'third' ? 'first' : this.povMode === 'first' ? 'second' : 'third';
+      this.setPovMode(next);
+      return;
+    }
+    if (e.code === 'Digit1') {
+      this.setPovMode('first');
+      return;
+    }
+    if (e.code === 'Digit2') {
+      this.setPovMode('second');
+      return;
+    }
+    if (e.code === 'Digit3') {
+      this.setPovMode('third');
+      return;
+    }
+
     this.keys.add(e.code);
     if (!this.isActivePlay()) return;
 
     if (e.code === 'KeyF') this.recycleAtDock();
     else if (e.code === 'KeyQ') this.triggerOverdrive();
-    else if (e.code === 'KeyM') this.onToggleMute?.();
-    else if (e.code === 'KeyV') {
-      const next: PovMode =
-        this.povMode === 'third' ? 'first' : this.povMode === 'first' ? 'second' : 'third';
-      this.setPovMode(next);
-    } else if (e.code === 'Digit1') this.setPovMode('first');
-    else if (e.code === 'Digit2') this.setPovMode('second');
-    else if (e.code === 'Digit3') this.setPovMode('third');
   };
 
   private onKeyUp = (e: KeyboardEvent) => {
     this.keys.delete(e.code);
   };
 
+  private onMouseDown = (e: MouseEvent) => {
+    if (e.button !== 0 || this.pointerLocked || this.isTouchDevice || this.modalOpen) return;
+    if (this.touchPlayActive) {
+      this.dragOrbitActive = true;
+    }
+  };
+
+  private onMouseUp = () => {
+    this.dragOrbitActive = false;
+  };
+
   private onMouseMove = (e: MouseEvent) => {
-    if (!this.pointerLocked || this.modalOpen) return;
+    if (this.modalOpen) return;
+    if (!this.pointerLocked && !this.dragOrbitActive) return;
     this.camYaw -= e.movementX * 0.0024;
     this.camPitch = THREE.MathUtils.clamp(this.camPitch - e.movementY * 0.002, -0.75, -0.08);
   };
@@ -1281,6 +1339,7 @@ export class OceanScene {
     this.touchBoost = false;
     this.touchMoveX = 0;
     this.touchMoveY = 0;
+    this.dragOrbitActive = false;
   };
 
   private onVisibilityChange = () => {
@@ -1300,6 +1359,8 @@ export class OceanScene {
 
   private onContextRestored = () => {
     this.contextLost = false;
+    this.oceanTex.needsUpdate = true;
+    if (this.oceanBumpTex) this.oceanBumpTex.needsUpdate = true;
     this.onContextLostChange?.(false);
     this.onResize();
     this.emitStats();
@@ -1318,12 +1379,14 @@ export class OceanScene {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('mousemove', this.onMouseMove);
+    window.addEventListener('mouseup', this.onMouseUp);
     window.addEventListener('blur', this.onWindowBlur);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
     document.addEventListener('pointerlockerror', this.onPointerLockError);
     window.addEventListener('resize', this.onResize);
     window.addEventListener('orientationchange', this.onResize);
+    this.renderer.domElement.addEventListener('mousedown', this.onMouseDown);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
     if (typeof ResizeObserver !== 'undefined') {
@@ -1342,12 +1405,14 @@ export class OceanScene {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('mousemove', this.onMouseMove);
+    window.removeEventListener('mouseup', this.onMouseUp);
     window.removeEventListener('blur', this.onWindowBlur);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
     document.removeEventListener('pointerlockerror', this.onPointerLockError);
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('orientationchange', this.onResize);
+    this.renderer.domElement.removeEventListener('mousedown', this.onMouseDown);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
 
@@ -1380,6 +1445,7 @@ export class OceanScene {
     this.boatRig.dispose();
     this.drone.dispose();
     this.envProps?.dispose();
+    this.sunLight?.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.container) {
       this.container.removeChild(this.renderer.domElement);
@@ -1395,7 +1461,7 @@ export class OceanScene {
     const rawDt = Math.min(0.05, this.clock.getDelta());
     if (this.isLowPowerMobile) {
       this.mobileFrameAccum += rawDt;
-      if (this.mobileFrameAccum < 0.0155) return;
+      if (this.mobileFrameAccum < 0.0135) return;
     }
     const dt = this.isLowPowerMobile ? Math.min(0.05, this.mobileFrameAccum) : rawDt;
     this.mobileFrameAccum = 0;
@@ -1403,6 +1469,8 @@ export class OceanScene {
     const elapsed = this.clock.elapsedTime;
     const active = this.isActivePlay();
     this.bobUniforms.uTime.value = elapsed;
+    const coralUni = this.scene.userData.coralTimeUniform as { value: number } | undefined;
+    if (coralUni) coralUni.value = elapsed;
 
     if (active) {
       this.updateTimers(dt);
@@ -1448,7 +1516,10 @@ export class OceanScene {
     if (this.overdriveCooldown > 0) this.overdriveCooldown = Math.max(0, this.overdriveCooldown - dt);
     if (this.skimComboTimer > 0) {
       this.skimComboTimer -= dt;
-      if (this.skimComboTimer <= 0) this.skimCombo = 0;
+      if (this.skimComboTimer <= 0) {
+        this.skimCombo = 0;
+        this.skimComboTickTimer = 0;
+      }
     }
 
     if ((this.skills.reef_sanctuary || 0) >= 1 && this.clearedPctCache > 1) {
@@ -1545,12 +1616,14 @@ export class OceanScene {
     const desiredLook = this._desiredLook;
 
     if (this.povMode === 'second') {
-      // 2nd-person bow camera looking back toward your vessel
+      // 2nd-person elevated bow-quartering camera looking back toward your vessel
+      const right = this._right.set(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
       desiredPos
         .copy(this.boatPos)
-        .addScaledVector(fwd, 7.2)
-        .setY(Math.max(1.8, 3.6 - this.camPitch * 3.0));
-      desiredLook.copy(this.boatPos).setY(0.75);
+        .addScaledVector(fwd, 5.8)
+        .addScaledVector(right, 2.6)
+        .setY(Math.max(2.6, 4.0 - this.camPitch * 2.5));
+      desiredLook.copy(this.boatPos).addScaledVector(fwd, 1.4).setY(0.75);
     } else {
       // 3rd-person chase camera
       desiredPos
@@ -1577,6 +1650,9 @@ export class OceanScene {
     const texel = frustumW / size;
     const sx = Math.round(this.boatPos.x / texel) * texel;
     const sz = Math.round(this.boatPos.z / texel) * texel;
+    if (sx === this.lastShadowX && sz === this.lastShadowZ) return;
+    this.lastShadowX = sx;
+    this.lastShadowZ = sz;
     this.sunLight.target.position.set(sx, 0, sz);
     this.sunLight.target.updateMatrixWorld();
     this.sunLight.position.set(sx + 42, 36, sz + 32);
@@ -1609,7 +1685,14 @@ export class OceanScene {
     if (kgSkimmed > 0) {
       this.isSkimmingNow = true;
       this.skimComboTimer = 2.2;
-      if (this.skimCombo < 12) this.skimCombo += 1;
+      this.skimComboTickTimer += dt;
+      if (this.skimCombo === 0) {
+        this.skimCombo = 1;
+        this.skimComboTickTimer = 0;
+      } else if (this.skimComboTickTimer >= 0.4) {
+        this.skimComboTickTimer -= 0.4;
+        if (this.skimCombo < 12) this.skimCombo += 1;
+      }
 
       const autoKg = kgSkimmed * autoRatio;
       this.holdKg = Math.min(cap, this.holdKg + (kgSkimmed - autoKg));
@@ -1729,8 +1812,10 @@ export class OceanScene {
     // Gentle scrolling water caustics & counter-scrolling wave bump
     this.oceanTex.offset.x = (elapsed * 0.02) % 1;
     this.oceanTex.offset.y = (elapsed * 0.014) % 1;
-    this.oceanBumpTex.offset.x = (-elapsed * 0.015) % 1;
-    this.oceanBumpTex.offset.y = (elapsed * 0.018) % 1;
+    if (this.oceanBumpTex) {
+      this.oceanBumpTex.offset.x = (-elapsed * 0.015) % 1;
+      this.oceanBumpTex.offset.y = (elapsed * 0.018) % 1;
+    }
 
     // Update live Harbor LED Billboard
     const activeFish = this.getActiveFishCount();
@@ -1745,28 +1830,32 @@ export class OceanScene {
     const cleanT = Math.min(1, (this.clearedPctCache + (this.currentZone - 1) * 15) / 100);
     this.oceanMat.color.lerpColors(this._murkyColor, this._cleanColor, cleanT);
 
-    // Bloom coral reef clusters around cleared zones
+    // Bloom coral reef clusters around cleared zones (GPU vertex shader handles bobbing)
     const coralTotal = this.envProps.coralCoords.length;
     const activeCoral = Math.min(
       coralTotal,
       Math.max(6, (this.currentZone - 1) * 5 + Math.round((this.clearedPctCache / 100) * 10)),
     );
-    for (let i = 0; i < coralTotal; i++) {
-      if (i < activeCoral) {
-        const c = this.envProps.coralCoords[i];
-        this.dummy.position.set(c.x, -0.08 + Math.sin(elapsed * 1.5 + i) * 0.03, c.z);
-        this.dummy.rotation.set(0, i * 0.5, 0);
-        this.dummy.scale.set(c.scale, c.scale * 0.85, c.scale);
-      } else {
-        this.dummy.scale.set(0, 0, 0);
+    if (activeCoral !== this.lastActiveCoral) {
+      this.lastActiveCoral = activeCoral;
+      for (let i = 0; i < coralTotal; i++) {
+        if (i < activeCoral) {
+          const c = this.envProps.coralCoords[i];
+          this.dummy.position.set(c.x, -0.08, c.z);
+          this.dummy.rotation.set(0, i * 0.5, 0);
+          this.dummy.scale.set(c.scale, c.scale * 0.85, c.scale);
+        } else {
+          this.dummy.scale.set(0, 0, 0);
+        }
+        this.dummy.updateMatrix();
+        this.envProps.coralMesh.setMatrixAt(i, this.dummy.matrix);
       }
-      this.dummy.updateMatrix();
-      this.envProps.coralMesh.setMatrixAt(i, this.dummy.matrix);
+      this.envProps.coralMesh.instanceMatrix.needsUpdate = true;
     }
-    this.envProps.coralMesh.instanceMatrix.needsUpdate = true;
 
-    // Animate visible reef fish school proportionally to cleaned percentage
-    for (let i = 0; i < this.envProps.fishRadii.length; i++) {
+    // Animate visible reef fish school proportionally to cleaned percentage (partial instance update)
+    const updateFishCount = Math.max(activeFish, this.lastActiveFish);
+    for (let i = 0; i < updateFishCount; i++) {
       if (i < activeFish) {
         const ang = this.envProps.fishAngles[i] + elapsed * this.envProps.fishSpeeds[i];
         const rad = this.envProps.fishRadii[i];
@@ -1779,7 +1868,10 @@ export class OceanScene {
       this.dummy.updateMatrix();
       this.envProps.fishMesh.setMatrixAt(i, this.dummy.matrix);
     }
-    this.envProps.fishMesh.instanceMatrix.needsUpdate = true;
+    if (updateFishCount > 0) {
+      this.envProps.fishMesh.instanceMatrix.needsUpdate = true;
+    }
+    this.lastActiveFish = activeFish;
   }
 
   private getActiveFishCount(): number {

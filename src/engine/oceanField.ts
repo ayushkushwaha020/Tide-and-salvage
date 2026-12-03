@@ -51,6 +51,8 @@ function spatialKey(cx: number, cz: number): number {
 
 export class OceanDebrisField {
   public readonly zones: Map<number, ZoneFieldData> = new Map();
+  private readonly _changedByZone = new Map<number, number[]>();
+  private readonly _candidates: { zone: number; idx: number; dist: number }[] = [];
 
   constructor(savedZoneMass?: Record<number, number[]>) {
     for (let z = 1; z <= TOTAL_ZONES; z++) {
@@ -238,7 +240,7 @@ export class OceanDebrisField {
         }
       }
     }
-    return cnt > 0 ? sum / cnt : 1;
+    return cnt > 0 ? sum / cnt : 0;
   }
 
   public skimAt(
@@ -248,7 +250,8 @@ export class OceanDebrisField {
     radius: number,
     kgBudget: number,
   ): { kgSkimmed: number; changedByZone: Map<number, number[]> } {
-    const changedByZone = new Map<number, number[]>();
+    const changedByZone = this._changedByZone;
+    changedByZone.clear();
     if (kgBudget <= 0) return { kgSkimmed: 0, changedByZone };
 
     const minCx = Math.floor((wx - radius) / CELL_SIZE);
@@ -257,7 +260,8 @@ export class OceanDebrisField {
     const maxCz = Math.floor((wz + radius) / CELL_SIZE);
     const rSq = radius * radius;
 
-    const candidates: { zone: number; idx: number; dist: number }[] = [];
+    const candidates = this._candidates;
+    candidates.length = 0;
     for (let zIdx = 1; zIdx <= currentZone; zIdx++) {
       const data = this.zones.get(zIdx);
       if (!data) continue;

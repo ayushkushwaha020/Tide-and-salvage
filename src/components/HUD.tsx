@@ -64,6 +64,17 @@ export const HUD: React.FC<HUDProps> = ({
   const holdPct = Math.min(100, (stats.holdKg / Math.max(0.1, stats.holdCapacity)) * 100);
   const holdFull = holdPct >= 99.5;
   const hasOverdrive = (stats.skills.skim_overdrive || 0) >= 1;
+  const [confirmReset, setConfirmReset] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!confirmReset) return;
+    const t = window.setTimeout(() => setConfirmReset(false), 3000);
+    return () => window.clearTimeout(t);
+  }, [confirmReset]);
+
+  React.useEffect(() => {
+    if (stats.isPlaying) setConfirmReset(false);
+  }, [stats.isPlaying]);
 
   return (
     <div
@@ -171,6 +182,7 @@ export const HUD: React.FC<HUDProps> = ({
                     type="button"
                     key={opt.id}
                     onClick={() => onSetPov(opt.id)}
+                    aria-pressed={stats.povMode === opt.id}
                     title={`Switch to ${opt.label}`}
                     className={`rounded-full px-2 py-1 text-[11px] font-bold transition ${
                       stats.povMode === opt.id
@@ -215,6 +227,7 @@ export const HUD: React.FC<HUDProps> = ({
           <button
             type="button"
             onClick={onToggleMute}
+            aria-pressed={muted}
             title={muted ? 'Unmute Sound (M)' : 'Mute Sound (M)'}
             aria-label={muted ? 'Unmute Sound (M)' : 'Mute Sound (M)'}
             className="flex min-h-[40px] items-center justify-center gap-1 rounded-full border border-slate-700/70 bg-slate-950/65 px-2.5 py-2 text-xs font-semibold text-slate-200 shadow-lg backdrop-blur-md hover:border-cyan-400/60"
@@ -259,13 +272,13 @@ export const HUD: React.FC<HUDProps> = ({
         </div>
       </div>
 
-      {/* Pause / Entry Card (z-10 behind z-30 bars) */}
+      {/* Pause / Entry Card (z-20 above z-10 bottom dock, behind z-30 top bar) */}
       {!stats.isPlaying && !modalOpen && (
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="tide-title"
-          className="pointer-events-auto fixed inset-0 z-10 flex items-center justify-center bg-black/45 p-3 backdrop-blur-[2px] sm:p-4"
+          className="pointer-events-auto fixed inset-0 z-20 flex items-center justify-center bg-black/45 p-3 backdrop-blur-[2px] sm:p-4"
         >
           <div className="touch-pan-y max-h-[86dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-cyan-400/40 bg-slate-950/92 p-4 text-center shadow-2xl sm:p-6">
             <div className="mx-auto mb-2 flex h-11 w-11 items-center justify-center rounded-2xl bg-cyan-500/15 text-cyan-400">
@@ -319,7 +332,7 @@ export const HUD: React.FC<HUDProps> = ({
             <div className="mt-4 rounded-xl border border-slate-800 bg-slate-900/80 p-3 text-left">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-slate-200">
-                  HUD &amp; Stick Size: {Math.round(hudScale * 100)}%
+                  {stats.isTouchDevice ? 'HUD & Stick Size' : 'HUD Size'}: {Math.round(hudScale * 100)}%
                 </span>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -355,6 +368,7 @@ export const HUD: React.FC<HUDProps> = ({
                       type="button"
                       key={m}
                       onClick={() => onSetPov(m)}
+                      aria-pressed={stats.povMode === m}
                       className={`min-h-[34px] rounded-md px-2.5 text-[11px] font-bold ${
                         stats.povMode === m
                           ? 'bg-cyan-500 text-slate-950'
@@ -371,6 +385,7 @@ export const HUD: React.FC<HUDProps> = ({
                   <button
                     type="button"
                     onClick={onToggleMute}
+                    aria-pressed={muted}
                     className="flex min-h-[34px] items-center gap-1 rounded-md bg-slate-800 px-2.5 text-[11px] font-semibold text-slate-200"
                   >
                     {muted ? (
@@ -385,10 +400,22 @@ export const HUD: React.FC<HUDProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={onResetSector}
-                    className="flex min-h-[34px] items-center gap-1 rounded-md bg-slate-800 px-2.5 text-[11px] font-semibold text-rose-300"
+                    onClick={() => {
+                      if (confirmReset) {
+                        setConfirmReset(false);
+                        onResetSector();
+                      } else {
+                        setConfirmReset(true);
+                      }
+                    }}
+                    className={`flex min-h-[34px] items-center gap-1 rounded-md px-2.5 text-[11px] font-semibold transition ${
+                      confirmReset
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-slate-800 text-rose-300 hover:bg-slate-700'
+                    }`}
                   >
-                    <RotateCcw className="h-3.5 w-3.5" /> New Sea
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    {confirmReset ? 'Confirm Reset?' : 'New Sea'}
                   </button>
                 </div>
               </div>
@@ -425,7 +452,7 @@ export const HUD: React.FC<HUDProps> = ({
       )}
 
       {/* Bottom Dock & Prompts */}
-      <div className="relative z-30 flex flex-col items-center gap-2">
+      <div className="relative z-10 flex flex-col items-center gap-2">
         <div className="flex flex-wrap items-center justify-center gap-2">
           {stats.isPlaying && holdPct >= 85 && !stats.nearDock && (
             <div className="flex items-center gap-1.5 rounded-full border border-emerald-400/50 bg-emerald-950/80 px-3 py-1 text-[11px] font-bold text-emerald-200 shadow-lg backdrop-blur-md">
@@ -454,11 +481,15 @@ export const HUD: React.FC<HUDProps> = ({
           )}
         </div>
 
-        {/* Mini-Radar during active play */}
-        {stats.isPlaying && (
+        {/* Mini-Radar during active desktop play */}
+        {stats.isPlaying && !stats.isTouchDevice && (
           <div
             aria-hidden="true"
-            className="pointer-events-none fixed left-3 bottom-3 hidden h-20 w-20 rounded-full border border-cyan-400/35 bg-slate-950/65 shadow-lg backdrop-blur-md sm:block"
+            className="pointer-events-none fixed hidden h-20 w-20 rounded-full border border-cyan-400/35 bg-slate-950/65 shadow-lg backdrop-blur-md sm:block"
+            style={{
+              left: 'max(0.75rem, env(safe-area-inset-left))',
+              bottom: 'max(0.75rem, env(safe-area-inset-bottom))',
+            }}
           >
             <div className="absolute inset-2 rounded-full border border-dashed border-rose-400/35" />
             <div
@@ -466,16 +497,19 @@ export const HUD: React.FC<HUDProps> = ({
               className="absolute top-1/2 left-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-400"
             />
             <div
-              className="absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-cyan-300 shadow"
+              className="absolute -translate-x-1/2 -translate-y-1/2"
               style={{
                 left: `${50 + (stats.boatX / Math.max(1, stats.zoneRadius)) * 38}%`,
                 top: `${50 + (stats.boatZ / Math.max(1, stats.zoneRadius)) * 38}%`,
+                transform: `translate(-50%, -50%) rotate(${-stats.boatYaw}rad)`,
               }}
-            />
+            >
+              <div className="h-0 w-0 border-x-[4px] border-b-[9px] border-x-transparent border-b-cyan-300 drop-shadow" />
+            </div>
           </div>
         )}
 
-        {!(stats.isTouchDevice && stats.isPlaying) && (
+        {stats.isPlaying && !stats.isTouchDevice && (
           <div className="pointer-events-auto flex w-full max-w-[min(28rem,calc(100vw-1.5rem))] items-center gap-3 rounded-2xl border border-slate-700/50 bg-slate-950/65 px-3.5 py-2 shadow-xl backdrop-blur-md">
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
@@ -514,7 +548,8 @@ export const HUD: React.FC<HUDProps> = ({
                 type="button"
                 onClick={onTriggerOverdrive}
                 disabled={stats.overdriveCooldown > 0 || stats.overdriveActive > 0}
-                className="shrink-0 rounded-lg border border-amber-400/50 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-bold text-amber-300"
+                aria-label="Trigger Turbine Overdrive (Q)"
+                className="shrink-0 rounded-lg border border-amber-400/50 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-bold text-amber-300 disabled:opacity-50"
               >
                 <span className="flex items-center gap-1">
                   <Zap className="h-3 w-3" />

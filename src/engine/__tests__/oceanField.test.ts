@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { getUpgradeCost, TOTAL_ZONES, UPGRADE_MAP, xpNeededForLevel } from '../../data/gameData';
 import {
+  DOCK_POS,
   generateRelics,
   getVisibleZones,
   getZoneBounds,
   OceanDebrisField,
 } from '../oceanField';
+import { SkimmerDrone } from '../SkimmerDrone';
 
 describe('OceanDebrisField & Progression Math', () => {
   it('computes strictly 3 visible zones [prev, current, next]', () => {
@@ -60,11 +62,60 @@ describe('OceanDebrisField & Progression Math', () => {
     expect(field.hasRemainingMassUpTo(1)).toBe(false);
   });
 
-  it('places relics near generated debris and never auto-reveals empty coordinates', () => {
+  it('places relics near generated debris and reports zero debris on empty coordinates', () => {
     const field = new OceanDebrisField();
     const relics = generateRelics([], [], field);
     expect(relics.length).toBeGreaterThan(0);
-    expect(field.getLocalDebrisAt(9999, 9999, 1)).toBe(1);
+    expect(field.getLocalDebrisAt(9999, 9999, 1)).toBe(0);
+  });
+
+  it('relocates debris across spatial buckets so relocated items remain skimmable', () => {
+    const field = new OceanDebrisField();
+    const z1 = field.zones.get(1)!;
+    // Clear all but item 0 so we test item 0 relocation cleanly
+    for (let i = 1; i < z1.count; i++) z1.mass[i] = 0;
+
+    const newX = 120;
+    const newZ = 120;
+    field.relocateDebris(z1, 0, newX, newZ);
+
+    const res = field.skimAt(1, newX, newZ, 2.5, 100);
+    expect(res.kgSkimmed).toBeGreaterThan(0);
+    expect(z1.mass[0]).toBe(0);
+  });
+
+  it('runs SkimmerDrone two-trip cycle and triggers eco-bounty callback', () => {
+    const drone = new SkimmerDrone();
+    let boatHold = 20;
+    let deliveredTotal = 0;
+    let bonusCount = 0;
+
+    for (let step = 0; step < 60; step++) {
+      drone.update(0.25, step * 0.25, {
+        enabled: true,
+        speed: 40,
+        perTripCapacity: 5,
+        boatX: DOCK_POS.x + 8,
+        boatZ: DOCK_POS.z + 8,
+        holdKg: boatHold,
+        onPickupFromHold: (req) => {
+          const take = Math.min(req, boatHold);
+          boatHold -= take;
+          return take;
+        },
+        onDeliverToDock: (kg) => {
+          deliveredTotal += kg;
+        },
+        onCycleBonus: () => {
+          bonusCount += 1;
+        },
+      });
+      if (bonusCount > 0) break;
+    }
+
+    expect(deliveredTotal).toBe(10);
+    expect(bonusCount).toBe(1);
+    expect(drone.cyclesCompleted).toBe(1);
   });
 
   it('computes safe finite XP and upgrade costs', () => {

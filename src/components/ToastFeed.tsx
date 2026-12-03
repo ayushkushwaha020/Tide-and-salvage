@@ -8,9 +8,8 @@ export const ToastFeed: React.FC<{ toasts: ToastItem[] }> = ({ toasts }) => {
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed z-40 flex w-[min(20rem,calc(100vw-1.5rem))] flex-col gap-2"
+      className="pointer-events-none fixed z-40 flex w-[min(20rem,calc(100vw-1.5rem))] flex-col gap-2 top-[max(5.5rem,calc(env(safe-area-inset-top)+4.5rem))] sm:top-[max(4.5rem,calc(env(safe-area-inset-top)+3.75rem))]"
       style={{
-        top: 'max(4.5rem, calc(env(safe-area-inset-top) + 3.75rem))',
         right: 'max(0.75rem, env(safe-area-inset-right))',
       }}
     >

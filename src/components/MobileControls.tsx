@@ -29,12 +29,18 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
   const lastLookPos = useRef({ x: 0, y: 0 });
   const boostTouchId = useRef<number | null>(null);
 
+  // Keep latest callbacks in refs so unmount cleanup never fires on 150ms stats re-renders
+  const moveCbRef = useRef(onTouchMove);
+  const boostCbRef = useRef(onTouchBoost);
+  moveCbRef.current = onTouchMove;
+  boostCbRef.current = onTouchBoost;
+
   useEffect(() => {
     return () => {
-      onTouchMove(0, 0);
-      onTouchBoost(false);
+      moveCbRef.current(0, 0);
+      boostCbRef.current(false);
     };
-  }, [onTouchMove, onTouchBoost]);
+  }, []);
 
   const baseSize = Math.round(104 * hudScale);
   const knobSize = Math.round(42 * hudScale);
@@ -42,6 +48,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
   const boostSize = Math.max(56, Math.round(68 * hudScale));
   const subBtnSize = Math.max(44, Math.round(44 * hudScale));
   const hasOverdrive = (stats.skills.skim_overdrive || 0) >= 1;
+  const overdriveDisabled = stats.overdriveCooldown > 0 || stats.overdriveActive > 0;
 
   const updateStick = (cx: number, cy: number) => {
     const dx = cx - stickCenter.current.x;
@@ -52,7 +59,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
     const nx = dist > 0 ? Math.cos(angle) * clamped : 0;
     const ny = dist > 0 ? Math.sin(angle) * clamped : 0;
     setKnobOffset({ x: nx, y: ny });
-    onTouchMove(nx / maxRadius, -ny / maxRadius);
+    moveCbRef.current(nx / maxRadius, -ny / maxRadius);
   };
 
   return (
@@ -138,7 +145,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
               stickTouchId.current = null;
               setStickActive(false);
               setKnobOffset({ x: 0, y: 0 });
-              onTouchMove(0, 0);
+              moveCbRef.current(0, 0);
               break;
             }
           }
@@ -150,7 +157,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
               stickTouchId.current = null;
               setStickActive(false);
               setKnobOffset({ x: 0, y: 0 });
-              onTouchMove(0, 0);
+              moveCbRef.current(0, 0);
               break;
             }
           }
@@ -179,14 +186,30 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
             type="button"
             onTouchStart={(e) => {
               e.stopPropagation();
-              onTriggerOverdrive();
+              if (!overdriveDisabled) onTriggerOverdrive();
             }}
-            disabled={stats.overdriveCooldown > 0 || stats.overdriveActive > 0}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!overdriveDisabled) onTriggerOverdrive();
+            }}
+            disabled={overdriveDisabled}
             style={{ width: `${subBtnSize}px`, height: `${subBtnSize}px` }}
-            className="flex items-center justify-center rounded-full border border-amber-400/60 bg-amber-950/70 text-amber-300 opacity-85 shadow-lg backdrop-blur-sm active:scale-95"
+            className={`flex flex-col items-center justify-center rounded-full border text-[10px] font-bold shadow-lg backdrop-blur-sm transition active:scale-95 ${
+              stats.overdriveActive > 0
+                ? 'border-amber-300 bg-amber-500/35 text-amber-200'
+                : stats.overdriveCooldown > 0
+                  ? 'border-slate-700 bg-slate-900/75 text-slate-400 opacity-65'
+                  : 'border-amber-400/60 bg-amber-950/70 text-amber-300 opacity-90'
+            }`}
             aria-label="Trigger Turbine Overdrive"
           >
-            <Zap className="h-4 w-4" />
+            {stats.overdriveActive > 0 ? (
+              <span>{Math.ceil(stats.overdriveActive)}s</span>
+            ) : stats.overdriveCooldown > 0 ? (
+              <span>{Math.ceil(stats.overdriveCooldown)}s</span>
+            ) : (
+              <Zap className="h-4 w-4" />
+            )}
           </button>
         )}
 
@@ -200,7 +223,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
             if (!t) return;
             boostTouchId.current = t.identifier;
             setBoostHeld(true);
-            onTouchBoost(true);
+            boostCbRef.current(true);
           }}
           onTouchEnd={(e) => {
             e.stopPropagation();
@@ -208,7 +231,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
               if (e.changedTouches[i].identifier === boostTouchId.current) {
                 boostTouchId.current = null;
                 setBoostHeld(false);
-                onTouchBoost(false);
+                boostCbRef.current(false);
                 break;
               }
             }
@@ -219,7 +242,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
               if (e.changedTouches[i].identifier === boostTouchId.current) {
                 boostTouchId.current = null;
                 setBoostHeld(false);
-                onTouchBoost(false);
+                boostCbRef.current(false);
                 break;
               }
             }

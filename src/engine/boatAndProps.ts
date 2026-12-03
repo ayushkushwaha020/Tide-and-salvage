@@ -388,6 +388,24 @@ export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps
   const coralCount = 84;
   const coralGeo = new THREE.DodecahedronGeometry(0.45, 0);
   const coralMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  coralMat.customProgramCacheKey = () => 'coral-bob-v1';
+  coralMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = (scene.userData.coralTimeUniform ??= { value: 0 });
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uTime;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `vec3 transformed = vec3( position );
+        #ifdef USE_INSTANCING
+          vec3 cPos = instanceMatrix[3].xyz;
+          transformed.y += sin(uTime * 1.5 + cPos.x * 0.4 + cPos.z * 0.4) * 0.03;
+        #endif`,
+      );
+  };
   const coralMesh = new THREE.InstancedMesh(coralGeo, coralMat, coralCount);
   coralMesh.frustumCulled = false;
   const coralCoords: { x: number; z: number; scale: number }[] = [];
@@ -419,6 +437,7 @@ export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps
   const fishMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
   const fishMesh = new THREE.InstancedMesh(fishGeo, fishMat, maxFish);
   fishMesh.frustumCulled = false;
+  fishMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   const fishAngles = new Float32Array(maxFish);
   const fishRadii = new Float32Array(maxFish);
   const fishSpeeds = new Float32Array(maxFish);
@@ -474,6 +493,9 @@ export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps
     const mats = new Set<THREE.Material>();
     for (const root of created) {
       root.traverse((obj) => {
+        if (obj instanceof THREE.InstancedMesh) {
+          obj.dispose();
+        }
         if (obj instanceof THREE.Mesh) {
           if (obj.geometry) geos.add(obj.geometry);
           if (Array.isArray(obj.material)) obj.material.forEach((m) => mats.add(m));

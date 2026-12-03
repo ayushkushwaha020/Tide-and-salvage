@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { soundEngine } from './audio/soundEngine';
 import { HUD } from './components/HUD';
 import { JournalModal } from './components/JournalModal';
@@ -199,6 +199,19 @@ export function App() {
     }
   };
 
+  const handleTouchMove = useCallback((x: number, y: number) => {
+    sceneRef.current?.setTouchMove(x, y);
+  }, []);
+  const handleTouchLook = useCallback((dx: number, dy: number) => {
+    sceneRef.current?.addTouchLook(dx, dy);
+  }, []);
+  const handleTouchBoost = useCallback((active: boolean) => {
+    sceneRef.current?.setTouchBoost(active);
+  }, []);
+  const handleTriggerOverdrive = useCallback(() => {
+    sceneRef.current?.triggerOverdrive();
+  }, []);
+
   return (
     <main className="relative h-[100dvh] w-screen overflow-hidden bg-slate-950">
       <div ref={mountRef} className="h-full w-full touch-none" aria-label="3D Ocean Viewport" />
@@ -234,10 +247,10 @@ export function App() {
         <MobileControls
           stats={stats}
           hudScale={hudScale}
-          onTouchMove={(x, y) => sceneRef.current?.setTouchMove(x, y)}
-          onTouchLook={(dx, dy) => sceneRef.current?.addTouchLook(dx, dy)}
-          onTouchBoost={(active) => sceneRef.current?.setTouchBoost(active)}
-          onTriggerOverdrive={() => sceneRef.current?.triggerOverdrive()}
+          onTouchMove={handleTouchMove}
+          onTouchLook={handleTouchLook}
+          onTouchBoost={handleTouchBoost}
+          onTriggerOverdrive={handleTriggerOverdrive}
         />
       )}
 
@@ -267,11 +280,7 @@ export function App() {
         onChangeHudScale={handleChangeHudScale}
         onRecycleAtDock={() => sceneRef.current?.recycleAtDock()}
         onTriggerOverdrive={() => sceneRef.current?.triggerOverdrive()}
-        onResetSector={() => {
-          if (window.confirm('Start a fresh ocean sector and reset your progress?')) {
-            sceneRef.current?.resetSave();
-          }
-        }}
+        onResetSector={() => sceneRef.current?.resetSave()}
         onSetPov={(m: PovMode) => sceneRef.current?.setPovMode(m)}
       />
 

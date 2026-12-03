@@ -41,11 +41,12 @@ class SoundEngine {
 
   public setMuted(muted: boolean) {
     this.muted = muted;
-    if (!this.ctx) return;
-    if (muted && this.ctx.state === 'running') {
+    if (!muted) {
+      this.unlock();
+      return;
+    }
+    if (this.ctx && this.ctx.state === 'running') {
       this.ctx.suspend().catch(() => {});
-    } else if (!muted && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
     }
   }
 

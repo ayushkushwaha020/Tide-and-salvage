@@ -14,14 +14,15 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `6`
+- **Total Commits:** `7`
 - **Recorded History:**
   1. `6338d60` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Tide & Salvage 3D ocean skimmer game` (`31` files, `8,039` insertions)
   2. `57f45dc` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: polish Tide & Salvage with caustics, coral bloom, combo, dock LED board, radar, and Vitest suite` (`11` files, `670` insertions)
   3. `4e0b9ff` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `docs: record GitHub origin remote in agent.md`
   4. `fc87abb` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: move build/type deps to dependencies and exclude tests from tsc app build for Render`
   5. `29cef71` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: add npm start script for Render Web Service`
-  6. `HEAD` (`fix: fix orphaned debris clearing, upgrade ocean/island graphics, and add 1/2/3 POV + labeled HUD buttons`) | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Fixed `relocateDebris` spatial bucket sync so all trash clears, upgraded `MeshPhongMaterial` wave bump/specular ocean & layered palm atolls + boat nav lights/pilings, added `1/2/3/V` POV & `M` mute, and labeled all HUD buttons (`Shop (B)`, `Skills (J)`, `Sound (M)`, `Menu (Esc)`, `1st (1) / 2nd (2) / 3rd (3)`)
+  6. `37e76f1` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: fix orphaned debris clearing, upgrade ocean/island graphics, and add 1/2/3 POV + labeled HUD buttons`
+  7. `HEAD` (`fix: address Council of Critiques audit across controls, gameplay, WebGL perf, UI, and deploy`) | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Fixed 150ms mobile stick reset, Overdrive cooldown UI, desktop drag-orbit fallback + Esc exit, `getLocalDebrisAt` zero-debris surfacing, time-gated `skimCombo`, `soundEngine.setMuted(false)` unlock, GPU shader coral bobbing + `DynamicDrawUsage` fish + mobile `MeshLambertMaterial` ocean, HUD/Pause/Radar/Toast layout & 2-tap New Sea confirm, `render.yaml` CSP/Cache-Control, `tsconfig.test.json`, and `relocateDebris`/`SkimmerDrone` unit tests
 
 ---
 
@@ -37,7 +38,7 @@ npm run build
 ---
 
 ## 4. Render Deployment Configuration
-- **Blueprint:** `render.yaml` (`static` site, `npm ci && npm run build`, publish `dist`, SPA fallback + security headers)
+- **Blueprint:** `render.yaml` (`static` site, `npm ci && npm run build`, publish `dist`, SPA fallback + CSP/Permissions-Policy/Cache-Control headers)
 
 ---
 
@@ -48,3 +49,4 @@ npm run build
 - `src/engine/SkimmerDrone.ts` (`SkimmerDrone`) — Autonomous hydrofoil cargo drone with persisted shuttle state.
 - `src/audio/soundEngine.ts` (`soundEngine`) — Zero-dependency Web Audio synthesizer.
 - `src/components/` — `ErrorBoundary.tsx`, `HUD.tsx`, `MobileControls.tsx`, `ShopModal.tsx`, `JournalModal.tsx`, `ToastFeed.tsx`.
+- `tsconfig.test.json` — TypeScript project reference covering `src/**/__tests__`.
