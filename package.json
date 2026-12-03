@@ -11,20 +11,21 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "lucide-react": "^0.511.0",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "three": "^0.176.0"
-  },
-  "devDependencies": {
     "@tailwindcss/vite": "^4.1.7",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@types/three": "^0.176.0",
     "@vitejs/plugin-react": "^4.4.1",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "serve": "^14.2.4",
     "tailwindcss": "^4.1.7",
+    "three": "^0.176.0",
     "typescript": "~5.8.3",
-    "vite": "^6.3.5",
+    "vite": "^6.3.5"
+  },
+  "devDependencies": {
     "vitest": "^5.1.2"
   }
 }

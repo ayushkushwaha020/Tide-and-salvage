@@ -14,11 +14,12 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `3`
+- **Total Commits:** `4`
 - **Recorded History:**
   1. `6338d60` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Tide & Salvage 3D ocean skimmer game` (`31` files, `8,039` insertions)
   2. `57f45dc` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: polish Tide & Salvage with caustics, coral bloom, combo, dock LED board, radar, and Vitest suite` (`11` files, `670` insertions)
-  3. `HEAD` (`docs: record GitHub origin remote in agent.md`) | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Linked `origin` to `https://github.com/ayushkushwaha020/Tide-and-salvage.git`
+  3. `4e0b9ff` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `docs: record GitHub origin remote in agent.md`
+  4. `HEAD` (`fix: move build/type deps to dependencies and exclude tests from tsc app build for Render`) | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Moved `@types/*`, `vite`, `typescript`, `tailwindcss`, and `serve` into `dependencies` so Render `NODE_ENV=production` `npm ci && npm run build` succeeds, and excluded `__tests__` from `tsconfig.app.json`
 
 ---
 
