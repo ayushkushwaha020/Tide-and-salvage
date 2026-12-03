@@ -14,12 +14,13 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `4`
+- **Total Commits:** `5`
 - **Recorded History:**
   1. `6338d60` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Tide & Salvage 3D ocean skimmer game` (`31` files, `8,039` insertions)
   2. `57f45dc` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: polish Tide & Salvage with caustics, coral bloom, combo, dock LED board, radar, and Vitest suite` (`11` files, `670` insertions)
   3. `4e0b9ff` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `docs: record GitHub origin remote in agent.md`
-  4. `HEAD` (`fix: move build/type deps to dependencies and exclude tests from tsc app build for Render`) | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Moved `@types/*`, `vite`, `typescript`, `tailwindcss`, and `serve` into `dependencies` so Render `NODE_ENV=production` `npm ci && npm run build` succeeds, and excluded `__tests__` from `tsconfig.app.json`
+  4. `fc87abb` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: move build/type deps to dependencies and exclude tests from tsc app build for Render`
+  5. `HEAD` (`fix: add npm start script for Render Web Service`) | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Added `"start": "serve -s dist -l ${PORT:-10000}"` in `package.json`
 
 ---
 
