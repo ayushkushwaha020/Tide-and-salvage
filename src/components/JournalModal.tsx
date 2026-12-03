@@ -43,6 +43,7 @@ export const JournalModal: React.FC<JournalModalProps> = ({
               <p className="text-xs text-slate-400">
                 Level {stats.level} • {stats.foundRelicIds.length}/{RELICS.length} Relics •{' '}
                 {stats.reefFishCount} Reef Fish Thriving
+                {!stats.isTouchDevice ? ' • Esc / J to close' : ''}
               </p>
             </div>
           </div>

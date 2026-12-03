@@ -21,7 +21,7 @@ import {
   VesselId,
 } from '../types/game';
 import { buildOceanEnvironment, OceanEnvironmentProps, SalvageBoatRig } from './boatAndProps';
-import { createOceanWaterTexture } from './proceduralTextures';
+import { createOceanWaterTexture, createOceanWaveBumpTexture } from './proceduralTextures';
 import {
   DOCK_INTERACT_RADIUS,
   DOCK_POS,
@@ -120,8 +120,9 @@ export class OceanScene {
   private envProps!: OceanEnvironmentProps;
   private buoyGroup = new THREE.Group();
   private oceanMesh!: THREE.Mesh;
-  private oceanMat!: THREE.MeshLambertMaterial;
+  private oceanMat!: THREE.MeshPhongMaterial;
   private oceanTex!: THREE.CanvasTexture;
+  private oceanBumpTex!: THREE.CanvasTexture;
   private skyMesh!: THREE.Mesh;
   private sunLight!: THREE.DirectionalLight;
 
@@ -248,6 +249,7 @@ export class OceanScene {
   private onStatsUpdate: (stats: GameStatsSnapshot) => void;
   private onToast: (toast: Omit<ToastItem, 'id'>) => void;
   private onOpenModal: (modal: 'shop' | 'journal' | null) => void;
+  private onToggleMute?: () => void;
   private onContextLostChange?: (lost: boolean) => void;
 
   constructor(
@@ -256,6 +258,7 @@ export class OceanScene {
       onStatsUpdate: (stats: GameStatsSnapshot) => void;
       onToast: (toast: Omit<ToastItem, 'id'>) => void;
       onOpenModal: (modal: 'shop' | 'journal' | null) => void;
+      onToggleMute?: () => void;
       onContextLostChange?: (lost: boolean) => void;
     },
   ) {
@@ -263,6 +266,7 @@ export class OceanScene {
     this.onStatsUpdate = callbacks.onStatsUpdate;
     this.onToast = callbacks.onToast;
     this.onOpenModal = callbacks.onOpenModal;
+    this.onToggleMute = callbacks.onToggleMute;
     this.onContextLostChange = callbacks.onContextLostChange;
 
     const saved = this.loadSave();
@@ -646,17 +650,26 @@ export class OceanScene {
     const oceanGeo = new THREE.PlaneGeometry(700, 700, 1, 1);
     oceanGeo.rotateX(-Math.PI / 2);
     this.oceanTex = createOceanWaterTexture();
-    this.oceanMat = new THREE.MeshLambertMaterial({ color: 0x134e4a, map: this.oceanTex });
+    this.oceanBumpTex = createOceanWaveBumpTexture();
+    this.oceanMat = new THREE.MeshPhongMaterial({
+      color: 0x134e4a,
+      map: this.oceanTex,
+      bumpMap: this.oceanBumpTex,
+      bumpScale: this.isLowPowerMobile ? 0.08 : 0.14,
+      specular: 0xbae6fd,
+      shininess: 78,
+    });
     this.oceanMesh = new THREE.Mesh(oceanGeo, this.oceanMat);
     this.oceanMesh.receiveShadow = true;
     this.scene.add(this.oceanMesh);
   }
 
   private initDebrisAssets() {
-    this.plasticGeo = new THREE.DodecahedronGeometry(0.32, 0);
-    this.drumGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.65, 8);
+    this.plasticGeo = new THREE.CylinderGeometry(0.12, 0.2, 0.48, 7);
+    this.plasticGeo.rotateZ(Math.PI / 2);
+    this.drumGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.72, 10);
     this.drumGeo.rotateZ(Math.PI / 2);
-    this.crateGeo = new THREE.BoxGeometry(0.58, 0.34, 0.58);
+    this.crateGeo = new THREE.BoxGeometry(0.62, 0.36, 0.62);
 
     this.debrisMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
     this.debrisMat.customProgramCacheKey = () => 'ocean-debris-bob-v1';
@@ -1230,7 +1243,14 @@ export class OceanScene {
 
     if (e.code === 'KeyF') this.recycleAtDock();
     else if (e.code === 'KeyQ') this.triggerOverdrive();
-    else if (e.code === 'KeyV') this.setPovMode(this.povMode === 'third' ? 'first' : 'third');
+    else if (e.code === 'KeyM') this.onToggleMute?.();
+    else if (e.code === 'KeyV') {
+      const next: PovMode =
+        this.povMode === 'third' ? 'first' : this.povMode === 'first' ? 'second' : 'third';
+      this.setPovMode(next);
+    } else if (e.code === 'Digit1') this.setPovMode('first');
+    else if (e.code === 'Digit2') this.setPovMode('second');
+    else if (e.code === 'Digit3') this.setPovMode('third');
   };
 
   private onKeyUp = (e: KeyboardEvent) => {
@@ -1345,6 +1365,7 @@ export class OceanScene {
     disposeObjectTree(this.buoyGroup);
     disposeObjectTree(this.oceanMesh);
     this.oceanTex?.dispose();
+    this.oceanBumpTex?.dispose();
     disposeObjectTree(this.skyMesh);
     if (this.particleMesh) {
       this.particleMesh.geometry.dispose();
@@ -1520,14 +1541,27 @@ export class OceanScene {
     }
 
     const alpha = 1 - Math.exp(-10 * dt);
-    const desiredPos = this._desiredPos
-      .copy(this.boatPos)
-      .addScaledVector(fwd, -7.8)
-      .setY(Math.max(2.0, 4.6 - this.camPitch * 4.5));
-    const desiredLook = this._desiredLook
-      .copy(this.boatPos)
-      .addScaledVector(fwd, 3.2)
-      .setY(0.6);
+    const desiredPos = this._desiredPos;
+    const desiredLook = this._desiredLook;
+
+    if (this.povMode === 'second') {
+      // 2nd-person bow camera looking back toward your vessel
+      desiredPos
+        .copy(this.boatPos)
+        .addScaledVector(fwd, 7.2)
+        .setY(Math.max(1.8, 3.6 - this.camPitch * 3.0));
+      desiredLook.copy(this.boatPos).setY(0.75);
+    } else {
+      // 3rd-person chase camera
+      desiredPos
+        .copy(this.boatPos)
+        .addScaledVector(fwd, -7.8)
+        .setY(Math.max(2.0, 4.6 - this.camPitch * 4.5));
+      desiredLook
+        .copy(this.boatPos)
+        .addScaledVector(fwd, 3.2)
+        .setY(0.6);
+    }
 
     this.camPosSmooth.lerp(desiredPos, alpha);
     this.camLookSmooth.lerp(desiredLook, alpha);
@@ -1591,10 +1625,11 @@ export class OceanScene {
         const slot = this.renderedZones.get(z);
         if (!data || !slot) continue;
         for (const idx of indices) {
-          // Vacuum suction pull: gently pull partially-skimmed debris toward boat bow
+          // Vacuum suction pull: update spatialBuckets via relocateDebris so trash never gets orphaned!
           if (data.mass[idx] > 0.001) {
-            data.posX[idx] += (this.boatPos.x - data.posX[idx]) * Math.min(0.45, dt * 6);
-            data.posZ[idx] += (this.boatPos.z - data.posZ[idx]) * Math.min(0.45, dt * 6);
+            const nx = data.posX[idx] + (this.boatPos.x - data.posX[idx]) * Math.min(0.45, dt * 6);
+            const nz = data.posZ[idx] + (this.boatPos.z - data.posZ[idx]) * Math.min(0.45, dt * 6);
+            this.field.relocateDebris(data, idx, nx, nz);
           }
           this.updateSingleDebris(data, slot, idx);
         }
@@ -1691,9 +1726,11 @@ export class OceanScene {
     (this.envProps.dockRing.material as THREE.MeshBasicMaterial).opacity =
       0.4 + Math.sin(elapsed * 3) * 0.18;
 
-    // Gentle scrolling water caustics
+    // Gentle scrolling water caustics & counter-scrolling wave bump
     this.oceanTex.offset.x = (elapsed * 0.02) % 1;
     this.oceanTex.offset.y = (elapsed * 0.014) % 1;
+    this.oceanBumpTex.offset.x = (-elapsed * 0.015) % 1;
+    this.oceanBumpTex.offset.y = (elapsed * 0.018) % 1;
 
     // Update live Harbor LED Billboard
     const activeFish = this.getActiveFishCount();

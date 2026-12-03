@@ -14,13 +14,14 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `5`
+- **Total Commits:** `6`
 - **Recorded History:**
   1. `6338d60` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Tide & Salvage 3D ocean skimmer game` (`31` files, `8,039` insertions)
   2. `57f45dc` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: polish Tide & Salvage with caustics, coral bloom, combo, dock LED board, radar, and Vitest suite` (`11` files, `670` insertions)
   3. `4e0b9ff` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `docs: record GitHub origin remote in agent.md`
   4. `fc87abb` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: move build/type deps to dependencies and exclude tests from tsc app build for Render`
-  5. `HEAD` (`fix: add npm start script for Render Web Service`) | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Added `"start": "serve -s dist -l ${PORT:-10000}"` in `package.json`
+  5. `29cef71` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: add npm start script for Render Web Service`
+  6. `HEAD` (`fix: fix orphaned debris clearing, upgrade ocean/island graphics, and add 1/2/3 POV + labeled HUD buttons`) | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Fixed `relocateDebris` spatial bucket sync so all trash clears, upgraded `MeshPhongMaterial` wave bump/specular ocean & layered palm atolls + boat nav lights/pilings, added `1/2/3/V` POV & `M` mute, and labeled all HUD buttons (`Shop (B)`, `Skills (J)`, `Sound (M)`, `Menu (Esc)`, `1st (1) / 2nd (2) / 3rd (3)`)
 
 ---
 

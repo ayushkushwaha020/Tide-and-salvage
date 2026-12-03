@@ -37,6 +37,39 @@ export function createOceanWaterTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+export function createOceanWaveBumpTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const [canvas, ctx] = makeCanvas(size, size);
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 160; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const rx = 14 + Math.random() * 28;
+    const ry = 6 + Math.random() * 14;
+    const g = ctx.createRadialGradient(x, y, 1, x, y, rx);
+    const bright = Math.random() > 0.45;
+    g.addColorStop(0, bright ? 'rgba(235,235,235,0.35)' : 'rgba(35,35,35,0.35)');
+    g.addColorStop(1, 'rgba(128,128,128,0)');
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.random() * Math.PI);
+    ctx.scale(1, ry / rx);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(42, 42);
+  return tex;
+}
+
 export function createDockPlankTexture(): THREE.CanvasTexture {
   const [canvas, ctx] = makeCanvas(256, 256);
   ctx.fillStyle = '#78350f';

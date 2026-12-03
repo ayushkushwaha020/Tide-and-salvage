@@ -45,11 +45,14 @@ export class SalvageBoatRig {
     this.sternProp = null;
 
     const def = VESSEL_MAP[vesselId];
-    const hullMat = new THREE.MeshLambertMaterial({ color: def.color });
+    const hullMat = new THREE.MeshPhongMaterial({ color: def.color, shininess: 45, specular: 0x334155 });
     const deckMat = new THREE.MeshLambertMaterial({ color: 0xf1f5f9 });
     const trimMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
-    const glassMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const glassMat = new THREE.MeshPhongMaterial({ color: 0x0ea5e9, shininess: 110, specular: 0xe0f2fe });
     const accentMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+    const portLightMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    const starLightMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+    const buoyRingMat = new THREE.MeshLambertMaterial({ color: 0xf97316 });
 
     const isCatamaran = vesselId === 'catamaran' || vesselId === 'guardian';
     const scale =
@@ -104,6 +107,17 @@ export class SalvageBoatRig {
     const visor = new THREE.Mesh(new THREE.BoxGeometry(0.75 * scale, 0.26, 0.1), glassMat);
     visor.position.set(0, 0.78, 0.56 * scale - 0.43 * scale);
     this.hullGroup.add(visor);
+
+    // Port (red) & Starboard (green) navigation lights + life ring on cabin
+    const navGeo = new THREE.SphereGeometry(0.06, 6, 6);
+    const portLight = new THREE.Mesh(navGeo, portLightMat);
+    portLight.position.set(-0.46 * scale, 0.98, 0.36 * scale);
+    const starLight = new THREE.Mesh(navGeo, starLightMat);
+    starLight.position.set(0.46 * scale, 0.98, 0.36 * scale);
+    const lifeRing = new THREE.Mesh(new THREE.TorusGeometry(0.14 * scale, 0.04, 6, 12), buoyRingMat);
+    lifeRing.rotation.y = Math.PI / 2;
+    lifeRing.position.set(0.45 * scale, 0.65, 0.56 * scale);
+    this.hullGroup.add(portLight, starLight, lifeRing);
 
     // Tier-specific visual flair
     if (vesselId === 'trawler' || vesselId === 'guardian') {
@@ -236,6 +250,30 @@ export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps
   platform.castShadow = true;
   dock.add(platform);
 
+  // Corner wooden harbor pilings & mooring bollards
+  const pilingGeo = new THREE.CylinderGeometry(0.22, 0.25, 2.2, 8);
+  const pilingMat = new THREE.MeshLambertMaterial({ color: 0x451a03 });
+  for (const [px, pz] of [
+    [-3.1, -3.1],
+    [3.1, -3.1],
+    [-3.1, 3.1],
+    [3.1, 3.1],
+  ]) {
+    const piling = new THREE.Mesh(pilingGeo, pilingMat);
+    piling.position.set(px, 0.65, pz);
+    piling.castShadow = true;
+    dock.add(piling);
+  }
+
+  // Solar panel array on dock silo roof
+  const solarPanel = new THREE.Mesh(
+    new THREE.BoxGeometry(1.7, 0.08, 1.1),
+    new THREE.MeshPhongMaterial({ color: 0x1e3a8a, shininess: 90, specular: 0x93c5fd }),
+  );
+  solarPanel.position.set(0.5, 2.45, -1.2);
+  solarPanel.rotation.x = 0.35;
+  dock.add(solarPanel);
+
   const floatGeo = new THREE.CylinderGeometry(0.45, 0.45, 6.8, 10);
   floatGeo.rotateZ(Math.PI / 2);
   for (const fz of [-2.9, 2.9]) {
@@ -302,15 +340,19 @@ export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps
   dock.add(dockRing);
   scene.add(dock);
 
-  // 2. Distant Tropical Atoll Islands
+  // 2. Distant Layered Tropical Atoll Islands (Sand beach + Palm trunk + Frond canopy)
   const islandCount = 12;
-  const sandGeo = new THREE.ConeGeometry(8, 2.6, 8);
-  const sandMat = new THREE.MeshLambertMaterial({ color: 0xe7c98e });
-  const palmGeo = new THREE.DodecahedronGeometry(2.2, 0);
-  const palmMat = new THREE.MeshLambertMaterial({ color: 0x22c55e });
+  const sandGeo = new THREE.CylinderGeometry(6.2, 9.5, 1.6, 10);
+  const sandMat = new THREE.MeshLambertMaterial({ color: 0xfde68a });
+  const trunkGeo = new THREE.CylinderGeometry(0.28, 0.45, 5.2, 7);
+  const trunkMat = new THREE.MeshLambertMaterial({ color: 0x78350f });
+  const palmGeo = new THREE.ConeGeometry(3.2, 1.8, 7);
+  const palmMat = new THREE.MeshLambertMaterial({ color: 0x16a34a });
   const islandSand = new THREE.InstancedMesh(sandGeo, sandMat, islandCount);
+  const islandTrunk = new THREE.InstancedMesh(trunkGeo, trunkMat, islandCount);
   const islandPalm = new THREE.InstancedMesh(palmGeo, palmMat, islandCount);
   islandSand.frustumCulled = false;
+  islandTrunk.frustumCulled = false;
   islandPalm.frustumCulled = false;
   for (let i = 0; i < islandCount; i++) {
     const ang = (i / islandCount) * Math.PI * 2 + 0.3;
@@ -318,21 +360,29 @@ export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps
     const ix = Math.cos(ang) * dist;
     const iz = Math.sin(ang) * dist;
     const sc = 0.9 + (i % 4) * 0.35;
-    dummy.position.set(ix, 0.6, iz);
+    dummy.position.set(ix, 0.35, iz);
     dummy.rotation.set(0, i * 1.1, 0);
-    dummy.scale.set(sc * 1.4, sc, sc * 1.2);
+    dummy.scale.set(sc * 1.35, sc, sc * 1.15);
     dummy.updateMatrix();
     islandSand.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(ix + 1.5, 2.3 * sc, iz - 1.0);
-    dummy.scale.set(sc, sc * 0.85, sc);
+    dummy.position.set(ix + 1.2, 2.4 * sc, iz - 0.8);
+    dummy.rotation.set(0.08, i, 0.1);
+    dummy.scale.set(sc, sc, sc);
+    dummy.updateMatrix();
+    islandTrunk.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(ix + 1.4, 5.0 * sc, iz - 0.6);
+    dummy.rotation.set(0, i * 0.7, 0);
+    dummy.scale.set(sc, sc, sc);
     dummy.updateMatrix();
     islandPalm.setMatrixAt(i, dummy.matrix);
   }
   islandSand.instanceMatrix.needsUpdate = true;
+  islandTrunk.instanceMatrix.needsUpdate = true;
   islandPalm.instanceMatrix.needsUpdate = true;
-  scene.add(islandSand, islandPalm);
-  created.push(islandSand, islandPalm);
+  scene.add(islandSand, islandTrunk, islandPalm);
+  created.push(islandSand, islandTrunk, islandPalm);
 
   // 3. Blooming Coral Reef Clusters (appear underwater/surface as zones clear!)
   const coralCount = 84;

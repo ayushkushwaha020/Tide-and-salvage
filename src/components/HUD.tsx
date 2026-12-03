@@ -136,45 +136,95 @@ export const HUD: React.FC<HUDProps> = ({
           </div>
         )}
 
-        <div className="pointer-events-auto ml-auto flex items-center gap-1.5">
+        <div className="pointer-events-auto ml-auto flex flex-wrap items-center justify-end gap-1.5">
           {stats.isPlaying && (
-            <button
-              type="button"
-              onClick={() => onSetPov(stats.povMode === 'third' ? 'first' : 'third')}
-              title="Toggle Helm/Chase POV (V)"
-              aria-label="Toggle camera point of view"
-              className="flex min-h-[38px] items-center gap-1 rounded-full border border-slate-700/70 bg-slate-950/65 px-2.5 py-1.5 text-[11px] font-bold text-cyan-300 shadow-lg backdrop-blur-md"
-            >
-              <Eye className="h-3.5 w-3.5" />
-              {stats.povMode === 'first' ? '1st' : '3rd'}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  onSetPov(
+                    stats.povMode === 'first'
+                      ? 'second'
+                      : stats.povMode === 'second'
+                        ? 'third'
+                        : 'first',
+                  )
+                }
+                title="Cycle POV (V)"
+                aria-label="Cycle camera point of view"
+                className="flex min-h-[38px] items-center gap-1 rounded-full border border-slate-700/70 bg-slate-950/65 px-2.5 py-1.5 text-[11px] font-bold text-cyan-300 shadow-lg backdrop-blur-md sm:hidden"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                {stats.povMode === 'first' ? '1st' : stats.povMode === 'second' ? '2nd' : '3rd'}
+              </button>
+
+              <div className="hidden items-center gap-1 rounded-full border border-slate-700/70 bg-slate-950/65 px-1.5 py-1 shadow-lg backdrop-blur-md sm:flex">
+                <Eye className="mx-1 h-3.5 w-3.5 text-cyan-400" />
+                {(
+                  [
+                    { id: 'first', label: '1st (1)' },
+                    { id: 'second', label: '2nd (2)' },
+                    { id: 'third', label: '3rd (3)' },
+                  ] as { id: PovMode; label: string }[]
+                ).map((opt) => (
+                  <button
+                    type="button"
+                    key={opt.id}
+                    onClick={() => onSetPov(opt.id)}
+                    title={`Switch to ${opt.label}`}
+                    className={`rounded-full px-2 py-1 text-[11px] font-bold transition ${
+                      stats.povMode === opt.id
+                        ? 'bg-cyan-500 text-slate-950'
+                        : 'text-slate-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </>
           )}
 
           <button
             type="button"
             onClick={onOpenShop}
-            title="Marina Shipyard (B)"
-            aria-label="Open Marina Shipyard"
-            className="flex min-h-[40px] min-w-[40px] items-center justify-center gap-1 rounded-full border border-slate-700/70 bg-slate-950/65 p-2 text-xs font-semibold text-slate-100 shadow-lg backdrop-blur-md hover:border-cyan-400/60"
+            title="Shop (B)"
+            aria-label="Open Shop (B)"
+            className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-full border border-slate-700/70 bg-slate-950/65 px-3 py-2 text-xs font-semibold text-slate-100 shadow-lg backdrop-blur-md hover:border-cyan-400/60"
           >
             <Anchor className="h-4 w-4 text-cyan-400" />
-            {!stats.isPlaying && <span className="hidden px-1 sm:inline">Shipyard</span>}
+            <span className="hidden sm:inline">Shop (B)</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenJournal}
-            title="Sonar Log & Skills (J)"
-            aria-label="Open Sonar Log and Skills"
-            className="relative flex min-h-[40px] min-w-[40px] items-center justify-center gap-1 rounded-full border border-slate-700/70 bg-slate-950/65 p-2 text-xs font-semibold text-slate-100 shadow-lg backdrop-blur-md hover:border-cyan-400/60"
+            title="Skills & Log (J)"
+            aria-label="Open Skills and Log (J)"
+            className="relative flex min-h-[40px] items-center justify-center gap-1.5 rounded-full border border-slate-700/70 bg-slate-950/65 px-3 py-2 text-xs font-semibold text-slate-100 shadow-lg backdrop-blur-md hover:border-cyan-400/60"
           >
             <BookOpen className="h-4 w-4 text-amber-400" />
-            {!stats.isPlaying && <span className="hidden px-1 sm:inline">Skills</span>}
+            <span className="hidden sm:inline">Skills (J)</span>
             {stats.skillPoints > 0 && (
               <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-cyan-400 text-[10px] font-black text-slate-950">
                 {stats.skillPoints}
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleMute}
+            title={muted ? 'Unmute Sound (M)' : 'Mute Sound (M)'}
+            aria-label={muted ? 'Unmute Sound (M)' : 'Mute Sound (M)'}
+            className="flex min-h-[40px] items-center justify-center gap-1 rounded-full border border-slate-700/70 bg-slate-950/65 px-2.5 py-2 text-xs font-semibold text-slate-200 shadow-lg backdrop-blur-md hover:border-cyan-400/60"
+          >
+            {muted ? (
+              <VolumeX className="h-4 w-4 text-rose-400" />
+            ) : (
+              <Volume2 className="h-4 w-4 text-emerald-400" />
+            )}
+            <span className="hidden md:inline">{muted ? 'Muted (M)' : 'Sound (M)'}</span>
           </button>
 
           {fullscreenSupported && (
@@ -183,13 +233,14 @@ export const HUD: React.FC<HUDProps> = ({
               onClick={onToggleFullscreen}
               title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
               aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-              className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full border border-slate-700/70 bg-slate-950/65 p-2 text-slate-200 shadow-lg backdrop-blur-md hover:border-cyan-400/60"
+              className="flex min-h-[40px] min-w-[40px] items-center justify-center gap-1 rounded-full border border-slate-700/70 bg-slate-950/65 px-2.5 py-2 text-xs font-semibold text-slate-200 shadow-lg backdrop-blur-md hover:border-cyan-400/60"
             >
               {isFullscreen ? (
                 <Minimize2 className="h-4 w-4 text-cyan-300" />
               ) : (
                 <Maximize2 className="h-4 w-4" />
               )}
+              <span className="hidden lg:inline">{isFullscreen ? 'Window' : 'Fullscreen'}</span>
             </button>
           )}
 
@@ -197,11 +248,12 @@ export const HUD: React.FC<HUDProps> = ({
             <button
               type="button"
               onClick={onExitPlay}
-              title="Pause / Settings"
-              aria-label="Pause game"
-              className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full border border-slate-700/70 bg-slate-950/65 p-2 text-slate-200 shadow-lg backdrop-blur-md"
+              title="Pause / Menu (Esc)"
+              aria-label="Pause game (Esc)"
+              className="flex min-h-[40px] items-center justify-center gap-1 rounded-full border border-slate-700/70 bg-slate-950/65 px-2.5 py-2 text-xs font-semibold text-slate-200 shadow-lg backdrop-blur-md hover:border-cyan-400/60"
             >
               <Pause className="h-4 w-4" />
+              <span className="hidden md:inline">Menu (Esc)</span>
             </button>
           )}
         </div>
@@ -298,7 +350,7 @@ export const HUD: React.FC<HUDProps> = ({
 
               <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-2.5">
                 <div className="flex items-center gap-1">
-                  {(['third', 'first'] as PovMode[]).map((m) => (
+                  {(['first', 'second', 'third'] as PovMode[]).map((m, idx) => (
                     <button
                       type="button"
                       key={m}
@@ -309,7 +361,8 @@ export const HUD: React.FC<HUDProps> = ({
                           : 'bg-slate-800 text-slate-300'
                       }`}
                     >
-                      {m === 'third' ? 'Chase' : 'Helm'}
+                      {m === 'first' ? '1st' : m === 'second' ? '2nd' : '3rd'}
+                      {!stats.isTouchDevice ? ` (${idx + 1})` : ''}
                     </button>
                   ))}
                 </div>
@@ -350,18 +403,21 @@ export const HUD: React.FC<HUDProps> = ({
               </div>
               <div className="rounded-lg bg-slate-900/90 px-2.5 py-1.5">
                 <span className="font-bold text-cyan-300">
-                  {stats.isTouchDevice ? 'Swipe Screen' : 'Mouse'}
+                  {stats.isTouchDevice ? 'Swipe Screen' : 'Mouse + 1/2/3/V'}
                 </span>{' '}
-                — Steer Camera
+                — Camera &amp; POV
               </div>
               <div className="rounded-lg bg-slate-900/90 px-2.5 py-1.5">
-                <span className="font-bold text-emerald-300">Auto-Skim</span> — Drive Through Debris
-              </div>
-              <div className="rounded-lg bg-slate-900/90 px-2.5 py-1.5">
-                <span className="font-bold text-amber-300">
+                <span className="font-bold text-emerald-300">
                   {stats.isTouchDevice ? 'Dock Prompt' : 'F at Dock'}
                 </span>{' '}
                 — Recycle Cargo
+              </div>
+              <div className="rounded-lg bg-slate-900/90 px-2.5 py-1.5">
+                <span className="font-bold text-amber-300">
+                  {stats.isTouchDevice ? 'Top Buttons' : 'B / J / Q / M'}
+                </span>{' '}
+                — Shop / Skills / Boost / Mute
               </div>
             </div>
           </div>

@@ -118,6 +118,11 @@ export function App() {
         onStatsUpdate: setStats,
         onToast: pushToast,
         onOpenModal: (next) => setModal((prev) => (prev === next ? null : next)),
+        onToggleMute: () => {
+          const next = !soundEngine.isMuted();
+          soundEngine.setMuted(next);
+          setMuted(next);
+        },
         onContextLostChange: setContextLost,
       });
       sceneRef.current = game;

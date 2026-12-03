@@ -170,11 +170,43 @@ export class OceanDebrisField {
   }
 
   public snapTinyRemainderIfComplete(zone: number): boolean {
-    if (this.getZoneClearedPct(zone) < 98.5) return false;
+    if (this.getZoneClearedPct(zone) < 98.0) return false;
     const data = this.zones.get(zone);
     if (!data) return false;
     for (let i = 0; i < data.count; i++) data.mass[i] = 0;
     return true;
+  }
+
+  /**
+   * Relocates a debris piece inside spatialBuckets when vacuum pull moves it across cells.
+   */
+  public relocateDebris(data: ZoneFieldData, idx: number, newX: number, newZ: number) {
+    const oldCx = Math.floor(data.posX[idx] / CELL_SIZE);
+    const oldCz = Math.floor(data.posZ[idx] / CELL_SIZE);
+    const newCx = Math.floor(newX / CELL_SIZE);
+    const newCz = Math.floor(newZ / CELL_SIZE);
+
+    data.posX[idx] = newX;
+    data.posZ[idx] = newZ;
+
+    if (oldCx === newCx && oldCz === newCz) return;
+
+    const oldBucket = data.spatialBuckets.get(spatialKey(oldCx, oldCz));
+    if (oldBucket) {
+      const pos = oldBucket.indexOf(idx);
+      if (pos !== -1) {
+        oldBucket[pos] = oldBucket[oldBucket.length - 1];
+        oldBucket.pop();
+      }
+    }
+
+    const nKey = spatialKey(newCx, newCz);
+    let newBucket = data.spatialBuckets.get(nKey);
+    if (!newBucket) {
+      newBucket = [];
+      data.spatialBuckets.set(nKey, newBucket);
+    }
+    newBucket.push(idx);
   }
 
   public getLocalDebrisAt(x: number, z: number, maxZone = TOTAL_ZONES): number {
@@ -226,7 +258,7 @@ export class OceanDebrisField {
     const rSq = radius * radius;
 
     const candidates: { zone: number; idx: number; dist: number }[] = [];
-    for (let zIdx = Math.max(1, currentZone - 1); zIdx <= currentZone; zIdx++) {
+    for (let zIdx = 1; zIdx <= currentZone; zIdx++) {
       const data = this.zones.get(zIdx);
       if (!data) continue;
       for (let cz = minCz; cz <= maxCz; cz++) {

@@ -49,6 +49,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
               <p className="text-xs text-slate-400">
                 Zone {stats.currentZone}/{stats.totalZones} • Expands on clear ($
                 {stats.zoneUnlockCost})
+                {!stats.isTouchDevice ? ' • Press Esc or B to close' : ''}
               </p>
             </div>
           </div>

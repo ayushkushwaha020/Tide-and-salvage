@@ -1,4 +1,4 @@
-export type PovMode = 'third' | 'first';
+export type PovMode = 'first' | 'second' | 'third';
 
 export type VesselId =
   | 'skiff'
