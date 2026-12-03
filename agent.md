@@ -4,7 +4,9 @@
 
 ## 1. Repository & Contact Metadata
 - **Project Name:** Tide & Salvage — 3D Ocean Skimmer & Reef Cleaner Game
-- **GitHub Repository:** *(Not yet created — suggested: `https://github.com/ayushkushwaha020/tide-and-salvage`)*
+- **GitHub Repository:** `https://github.com/ayushkushwaha020/Tide-and-salvage`
+- **Remote (`origin`):** `https://github.com/ayushkushwaha020/Tide-and-salvage.git`
+- **Active Branch:** `main`
 - **Owner / Maintainer Contact:** `Ayush Kushwaha <ayushkush880@gmail.com>`
 - **Local Workspace Path:** `F:\anti gravity\tide-and-salvage`
 - **Initial Creation Date:** `2026-12-03`
@@ -12,10 +14,11 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `2`
+- **Total Commits:** `3`
 - **Recorded History:**
   1. `6338d60` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Tide & Salvage 3D ocean skimmer game` (`31` files, `8,039` insertions)
-  2. `HEAD` (`feat: polish Tide & Salvage with caustics, coral bloom, combo, dock LED board, radar, and Vitest suite`) | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Added procedural ocean caustic/dock textures & `DockDisplayBoard`, blooming coral reef clusters, 5 distinct vessel silhouettes + stern props, vacuum suction pull, rising-pitch skim combo (`2x+`), dock distance indicator & mini-radar HUD, and Vitest unit tests
+  2. `57f45dc` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: polish Tide & Salvage with caustics, coral bloom, combo, dock LED board, radar, and Vitest suite` (`11` files, `670` insertions)
+  3. `HEAD` (`docs: record GitHub origin remote in agent.md`) | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Linked `origin` to `https://github.com/ayushkushwaha020/Tide-and-salvage.git`
 
 ---
 
