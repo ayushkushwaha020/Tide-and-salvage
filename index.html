@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Tide &amp; Salvage — 3D Ocean Skimmer &amp; Reef Cleaner Game</title>
+    <meta
+      name="description"
+      content="Pilot a customizable salvage boat in Tide & Salvage, a 3D ocean-cleaning browser game. Skim floating debris, restore coral reefs, deploy skimmer drones, and uncover sunken relics."
+    />
+    <meta
+      name="keywords"
+      content="Tide and Salvage, 3D ocean cleaner game, browser game, Three.js game, incremental salvage game, WebGL reef cleaner"
+    />
+    <meta name="robots" content="index, follow" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta name="theme-color" content="#06141e" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Tide & Salvage" />
+    <meta property="og:title" content="Tide & Salvage — 3D Ocean Skimmer & Reef Cleaner Game" />
+    <meta
+      property="og:description"
+      content="Clear 15 progressive ocean zones, upgrade your salvage vessel, deploy autonomous skimmer drones, and restore vibrant coral reefs in 3D."
+    />
+    <meta property="og:image" content="/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Tide & Salvage 3D Ocean Skimmer Game" />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Tide & Salvage — 3D Ocean Skimmer & Reef Cleaner Game" />
+    <meta
+      name="twitter:description"
+      content="Pilot a salvage skimmer, vacuum ocean debris, deploy autonomous drones, and restore coral reefs in your browser."
+    />
+    <meta name="twitter:image" content="/og-image.png" />
+
+    <!-- Structured Data -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "VideoGame",
+        "name": "Tide & Salvage",
+        "description": "A 3D ocean-skimming and reef restoration incremental browser game built with Three.js and React.",
+        "genre": ["Incremental", "Simulation", "Adventure"],
+        "applicationCategory": "Game",
+        "operatingSystem": "Any",
+        "playMode": "SinglePlayer",
+        "gamePlatform": "Web Browser"
+      }
+    </script>
+  </head>
+  <body class="bg-slate-950 text-slate-100 overflow-hidden select-none">
+    <div id="root"></div>
+    <noscript>
+      <section style="padding: 2rem; max-width: 48rem; margin: 0 auto; font-family: system-ui, sans-serif;">
+        <h1>Tide &amp; Salvage — 3D Ocean Skimmer &amp; Reef Cleaner</h1>
+        <p>
+          Pilot a customizable salvage vessel across 15 expanding ocean zones, skim floating plastic
+          and scrap, recycle at your floating dock, deploy autonomous skimmer drones, and restore
+          glowing coral reefs.
+        </p>
+        <p>Please enable JavaScript and WebGL to play in your browser.</p>
+      </section>
+    </noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,1816 @@
+import * as THREE from 'three';
+import { soundEngine } from '../audio/soundEngine';
+import {
+  DRONE_PURCHASE_COST,
+  DRONE_UPGRADE_MAP,
+  getUpgradeCost,
+  SKILL_MAP,
+  TOTAL_ZONES,
+  UPGRADE_MAP,
+  VESSEL_MAP,
+  xpNeededForLevel,
+  ZONE_UNLOCK_COST,
+} from '../data/gameData';
+import {
+  DroneUpgradeId,
+  GameStatsSnapshot,
+  PovMode,
+  RelicInstance,
+  ToastItem,
+  UpgradeId,
+  VesselId,
+} from '../types/game';
+import { buildOceanEnvironment, OceanEnvironmentProps, SalvageBoatRig } from './boatAndProps';
+import {
+  DOCK_INTERACT_RADIUS,
+  DOCK_POS,
+  generateRelics,
+  getVisibleZones,
+  getZoneBounds,
+  OceanDebrisField,
+  ZoneFieldData,
+} from './oceanField';
+import { DroneState, SkimmerDrone } from './SkimmerDrone';
+
+export interface SaveState {
+  version: number;
+  cash: number;
+  totalEarned: number;
+  totalKgRecycled: number;
+  holdKg: number;
+  currentZone: number;
+  pendingZoneUnlock: boolean;
+  allZonesCleared: boolean;
+  level: number;
+  xp: number;
+  skillPoints: number;
+  equippedVessel: VesselId;
+  unlockedVessels: VesselId[];
+  upgrades: Record<UpgradeId, number>;
+  hasDrone: boolean;
+  droneUpgrades: Record<DroneUpgradeId, number>;
+  droneCycles: number;
+  droneState: DroneState;
+  droneCarryKg: number;
+  droneTripsInCycle: number;
+  droneCarriedInCycleKg: number;
+  skills: Record<string, number>;
+  foundRelicIds: string[];
+  revealedRelicIds: string[];
+  zoneMass: Record<number, number[]>;
+}
+
+interface SplashParticle {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  maxLife: number;
+  colorHex: number;
+}
+
+interface RenderedZoneSlot {
+  plasticMesh: THREE.InstancedMesh;
+  drumMesh: THREE.InstancedMesh;
+  crateMesh: THREE.InstancedMesh;
+}
+
+const SAVE_KEY = 'tide_and_salvage_v1';
+
+function disposeObjectTree(root: THREE.Object3D) {
+  const geos = new Set<THREE.BufferGeometry>();
+  const mats = new Set<THREE.Material>();
+  root.traverse((obj) => {
+    if (obj instanceof THREE.Mesh || obj instanceof THREE.Points) {
+      if (obj.geometry) geos.add(obj.geometry);
+      if (Array.isArray(obj.material)) obj.material.forEach((m) => mats.add(m));
+      else if (obj.material) mats.add(obj.material);
+    }
+  });
+  geos.forEach((g) => g.dispose());
+  mats.forEach((m) => m.dispose());
+}
+
+export class OceanScene {
+  private container: HTMLElement;
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private animFrameId = 0;
+  private clock = new THREE.Clock();
+
+  private readonly isTouchDevice =
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(pointer: coarse)').matches ||
+      ('ontouchstart' in window && window.innerWidth < 1024));
+  private readonly isLowPowerMobile =
+    typeof window !== 'undefined' && (window.innerWidth < 768 || this.isTouchDevice);
+
+  // World & Data
+  private field: OceanDebrisField;
+  private currentZone = 1;
+  private pendingZoneUnlock = false;
+  private allZonesCleared = false;
+  private relics: RelicInstance[] = [];
+  private relicMeshes = new Map<string, { group: THREE.Group; beacon: THREE.Mesh }>();
+  private envProps!: OceanEnvironmentProps;
+  private buoyGroup = new THREE.Group();
+  private oceanMesh!: THREE.Mesh;
+  private oceanMat!: THREE.MeshLambertMaterial;
+  private skyMesh!: THREE.Mesh;
+  private sunLight!: THREE.DirectionalLight;
+
+  // Shared debris assets + 3-zone render window
+  private plasticGeo!: THREE.BufferGeometry;
+  private drumGeo!: THREE.BufferGeometry;
+  private crateGeo!: THREE.BufferGeometry;
+  private debrisMat!: THREE.MeshLambertMaterial;
+  private renderedZones = new Map<number, RenderedZoneSlot>();
+  private bobUniforms = { uTime: { value: 0 } };
+  private dummy = new THREE.Object3D();
+
+  // Scratch vectors (zero per-frame heap allocations)
+  private readonly _fwd = new THREE.Vector3();
+  private readonly _right = new THREE.Vector3();
+  private readonly _move = new THREE.Vector3();
+  private readonly _desiredPos = new THREE.Vector3();
+  private readonly _desiredLook = new THREE.Vector3();
+  private readonly _pColor = new THREE.Color();
+  private readonly _murkyColor = new THREE.Color(0x134e4a);
+  private readonly _cleanColor = new THREE.Color(0x06b6d4);
+
+  // Boat, Drone & Camera
+  private boatRig = new SalvageBoatRig();
+  private drone = new SkimmerDrone();
+  private povMode: PovMode = 'third';
+  private boatPos = new THREE.Vector3(0, 0, 7.5);
+  private camYaw = Math.PI;
+  private camPitch = -0.26;
+  private boatYaw = Math.PI;
+  private camPosSmooth = new THREE.Vector3(0, 5.2, 16);
+  private camLookSmooth = new THREE.Vector3(0, 0.5, 7.5);
+
+  // Inputs & Lifecycle
+  private keys = new Set<string>();
+  private pointerLocked = false;
+  private touchPlayActive = false;
+  private modalOpen = false;
+  private contextLost = false;
+  private touchMoveX = 0;
+  private touchMoveY = 0;
+  private touchBoost = false;
+  private isMovingNow = false;
+  private isBoostingNow = false;
+  private isSkimmingNow = false;
+  private currentTurnRate = 0;
+
+  // Particles
+  private particles: SplashParticle[] = [];
+  private particlesWasActive = false;
+  private particleMesh!: THREE.InstancedMesh;
+  private readonly MAX_PARTICLES = 180;
+
+  // Economy & Progression
+  private cash = 0;
+  private totalEarned = 0;
+  private totalKgRecycled = 0;
+  private holdKg = 0;
+  private level = 1;
+  private xp = 0;
+  private skillPoints = 0;
+  private equippedVessel: VesselId = 'skiff';
+  private unlockedVessels: Set<VesselId> = new Set(['skiff']);
+  private upgrades: Record<UpgradeId, number> = {
+    hold: 0,
+    boom: 0,
+    turbine: 0,
+    recycle: 0,
+    engine: 0,
+  };
+  private hasDrone = false;
+  private droneUpgrades: Record<DroneUpgradeId, number> = {
+    droneSpeed: 0,
+    droneHold: 0,
+    droneBonus: 0,
+  };
+  private skills: Record<string, number> = {};
+  private foundRelicIds = new Set<string>();
+
+  // Timers
+  private overdriveActive = 0;
+  private overdriveCooldown = 0;
+  private sanctuaryAccum = 0;
+  private saveTimer = 0;
+  private uiSyncTimer = 0;
+  private relicCheckTimer = 0;
+  private wakeTimer = 0;
+  private mobileFrameAccum = 0;
+  private clearedPctCache = 0;
+  private lastEmittedActive = false;
+  private lastQuotaToastAt = 0;
+  private resizeObserver: ResizeObserver | null = null;
+
+  // Bound drone callbacks
+  private readonly droneOnPickup = (reqKg: number) => {
+    const take = Math.min(this.holdKg, reqKg);
+    this.holdKg = Math.max(0, this.holdKg - take);
+    return take;
+  };
+  private readonly droneOnDeliver = (kg: number) => {
+    const earned = kg * this.getEffectivePricePerKg();
+    this.cash += earned;
+    this.totalEarned += earned;
+    this.totalKgRecycled += kg;
+    this.grantXp(kg * 3.0);
+    soundEngine.playRecycle();
+    this.checkZoneCompletion();
+  };
+  private readonly droneOnBonus = () => {
+    const bonus = Math.round(14 * (1 + (this.droneUpgrades.droneBonus || 0) * 0.18));
+    this.cash += bonus;
+    this.totalEarned += bonus;
+    soundEngine.playUpgrade();
+    this.onToast({
+      title: 'Drone Eco-Bounty!',
+      subtitle: `2-trip sorting cycle completed • +$${bonus}`,
+      tone: 'cyan',
+    });
+    this.checkZoneCompletion();
+  };
+
+  private onStatsUpdate: (stats: GameStatsSnapshot) => void;
+  private onToast: (toast: Omit<ToastItem, 'id'>) => void;
+  private onOpenModal: (modal: 'shop' | 'journal' | null) => void;
+  private onContextLostChange?: (lost: boolean) => void;
+
+  constructor(
+    container: HTMLElement,
+    callbacks: {
+      onStatsUpdate: (stats: GameStatsSnapshot) => void;
+      onToast: (toast: Omit<ToastItem, 'id'>) => void;
+      onOpenModal: (modal: 'shop' | 'journal' | null) => void;
+      onContextLostChange?: (lost: boolean) => void;
+    },
+  ) {
+    this.container = container;
+    this.onStatsUpdate = callbacks.onStatsUpdate;
+    this.onToast = callbacks.onToast;
+    this.onOpenModal = callbacks.onOpenModal;
+    this.onContextLostChange = callbacks.onContextLostChange;
+
+    const saved = this.loadSave();
+    let revealedIds: string[] = [];
+    if (saved) {
+      this.cash = saved.cash;
+      this.totalEarned = saved.totalEarned;
+      this.totalKgRecycled = saved.totalKgRecycled;
+      this.holdKg = saved.holdKg;
+      this.currentZone = saved.currentZone;
+      this.pendingZoneUnlock = saved.pendingZoneUnlock;
+      this.allZonesCleared = saved.allZonesCleared;
+      this.level = saved.level;
+      this.xp = saved.xp;
+      this.skillPoints = saved.skillPoints;
+      this.equippedVessel = saved.equippedVessel;
+      this.unlockedVessels = new Set(saved.unlockedVessels);
+      this.upgrades = saved.upgrades;
+      this.hasDrone = saved.hasDrone;
+      this.droneUpgrades = saved.droneUpgrades;
+      this.drone.restoreState(
+        saved.droneState,
+        saved.droneCarryKg,
+        saved.droneTripsInCycle,
+        saved.droneCycles,
+        saved.droneCarriedInCycleKg,
+      );
+      this.skills = saved.skills;
+      this.foundRelicIds = new Set(saved.foundRelicIds);
+      revealedIds = saved.revealedRelicIds;
+      this.field = new OceanDebrisField(saved.zoneMass);
+    } else {
+      this.field = new OceanDebrisField();
+    }
+
+    this.relics = generateRelics(Array.from(this.foundRelicIds), revealedIds, this.field);
+    this.clearedPctCache = this.field.getZoneClearedPct(this.currentZone);
+
+    const w = container.clientWidth || window.innerWidth || 360;
+    const h = container.clientHeight || window.innerHeight || 640;
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !this.isLowPowerMobile,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio || 1, this.isLowPowerMobile ? 1.15 : 1.5),
+    );
+    this.renderer.setSize(w, h);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.scene.fog = new THREE.FogExp2(0x7dd3fc, 0.0038);
+
+    this.camera = new THREE.PerspectiveCamera(64, w / h, 0.2, 420);
+    this.camera.rotation.order = 'YXZ';
+    this.scene.add(this.camera);
+
+    this.buildSkyLightsAndOcean();
+    this.envProps = buildOceanEnvironment(this.scene);
+    this.initDebrisAssets();
+    this.syncRenderedZones();
+    this.rebuildZoneBuoys();
+    this.buildRelicMeshes();
+    this.buildParticlePool();
+
+    this.boatRig.setVessel(this.equippedVessel);
+    this.boatRig.root.position.copy(this.boatPos);
+    this.scene.add(this.boatRig.root);
+    this.scene.add(this.drone.root);
+    this.scene.add(this.buoyGroup);
+
+    this.bindEvents();
+    this.emitStats();
+    this.animate();
+  }
+
+  private sanitizeFinite(val: unknown, fallback: number, min = 0, max = 1e12): number {
+    if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
+    return Math.max(min, Math.min(max, val));
+  }
+
+  private loadSave(): SaveState | null {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return null;
+      const p = JSON.parse(raw) as Record<string, unknown>;
+      if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
+
+      const equippedVessel: VesselId =
+        typeof p.equippedVessel === 'string' &&
+        Object.prototype.hasOwnProperty.call(VESSEL_MAP, p.equippedVessel)
+          ? (p.equippedVessel as VesselId)
+          : 'skiff';
+
+      const unlockedSet = new Set<VesselId>(['skiff', equippedVessel]);
+      if (Array.isArray(p.unlockedVessels)) {
+        for (const v of p.unlockedVessels) {
+          if (typeof v === 'string' && Object.prototype.hasOwnProperty.call(VESSEL_MAP, v)) {
+            unlockedSet.add(v as VesselId);
+          }
+        }
+      }
+
+      const upgrades: Record<UpgradeId, number> = {
+        hold: 0,
+        boom: 0,
+        turbine: 0,
+        recycle: 0,
+        engine: 0,
+      };
+      if (p.upgrades && typeof p.upgrades === 'object') {
+        const rawU = p.upgrades as Record<string, unknown>;
+        for (const id of Object.keys(upgrades) as UpgradeId[]) {
+          upgrades[id] = Math.floor(this.sanitizeFinite(rawU[id], 0, 0, UPGRADE_MAP[id].maxLevel));
+        }
+      }
+
+      const droneUpgrades: Record<DroneUpgradeId, number> = {
+        droneSpeed: 0,
+        droneHold: 0,
+        droneBonus: 0,
+      };
+      if (p.droneUpgrades && typeof p.droneUpgrades === 'object') {
+        const rawD = p.droneUpgrades as Record<string, unknown>;
+        for (const id of Object.keys(droneUpgrades) as DroneUpgradeId[]) {
+          droneUpgrades[id] = Math.floor(
+            this.sanitizeFinite(rawD[id], 0, 0, DRONE_UPGRADE_MAP[id].maxLevel),
+          );
+        }
+      }
+
+      const skills: Record<string, number> = {};
+      if (p.skills && typeof p.skills === 'object') {
+        const rawS = p.skills as Record<string, unknown>;
+        for (const id of Object.keys(SKILL_MAP)) {
+          if (Object.prototype.hasOwnProperty.call(rawS, id)) {
+            const rank = Math.floor(this.sanitizeFinite(rawS[id], 0, 0, SKILL_MAP[id].maxRank));
+            if (rank > 0) skills[id] = rank;
+          }
+        }
+      }
+
+      const zoneMass: Record<number, number[]> = {};
+      if (p.zoneMass && typeof p.zoneMass === 'object') {
+        const rawZ = p.zoneMass as Record<string, unknown>;
+        for (let z = 1; z <= TOTAL_ZONES; z++) {
+          const arr = rawZ[String(z)];
+          if (Array.isArray(arr)) {
+            zoneMass[z] = arr.map((v) =>
+              typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 1,
+            );
+          }
+        }
+      }
+
+      const rawDS = p.droneState;
+      const droneState: DroneState =
+        rawDS === 'idle' ||
+        rawDS === 'to_boat' ||
+        rawDS === 'to_dock' ||
+        rawDS === 'returning_bonus'
+          ? rawDS
+          : 'idle';
+
+      return {
+        version: 1,
+        cash: this.sanitizeFinite(p.cash, 0),
+        totalEarned: this.sanitizeFinite(p.totalEarned, 0),
+        totalKgRecycled: this.sanitizeFinite(p.totalKgRecycled, 0),
+        holdKg: this.sanitizeFinite(p.holdKg, 0),
+        currentZone: Math.floor(this.sanitizeFinite(p.currentZone, 1, 1, TOTAL_ZONES)),
+        pendingZoneUnlock: Boolean(p.pendingZoneUnlock),
+        allZonesCleared: Boolean(p.allZonesCleared),
+        level: Math.floor(this.sanitizeFinite(p.level, 1, 1, 200)),
+        xp: this.sanitizeFinite(p.xp, 0),
+        skillPoints: Math.floor(this.sanitizeFinite(p.skillPoints, 0, 0, 1000)),
+        equippedVessel,
+        unlockedVessels: Array.from(unlockedSet),
+        upgrades,
+        hasDrone: Boolean(p.hasDrone),
+        droneUpgrades,
+        droneCycles: Math.floor(this.sanitizeFinite(p.droneCycles, 0)),
+        droneState,
+        droneCarryKg: this.sanitizeFinite(p.droneCarryKg, 0),
+        droneTripsInCycle: Math.floor(this.sanitizeFinite(p.droneTripsInCycle, 0, 0, 2)),
+        droneCarriedInCycleKg: this.sanitizeFinite(p.droneCarriedInCycleKg, 0),
+        skills,
+        foundRelicIds: Array.isArray(p.foundRelicIds)
+          ? p.foundRelicIds.filter((x): x is string => typeof x === 'string')
+          : [],
+        revealedRelicIds: Array.isArray(p.revealedRelicIds)
+          ? p.revealedRelicIds.filter((x): x is string => typeof x === 'string')
+          : [],
+        zoneMass,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  public saveGame() {
+    try {
+      const zoneMass: Record<number, number[]> = {};
+      for (const [z, data] of this.field.zones.entries()) {
+        const arr = new Array<number>(data.mass.length);
+        for (let i = 0; i < data.mass.length; i++) arr[i] = Math.round(data.mass[i] * 1000) / 1000;
+        zoneMass[z] = arr;
+      }
+      const state: SaveState = {
+        version: 1,
+        cash: Math.round(this.cash * 100) / 100,
+        totalEarned: Math.round(this.totalEarned * 100) / 100,
+        totalKgRecycled: Math.round(this.totalKgRecycled * 1000) / 1000,
+        holdKg: Math.round(this.holdKg * 1000) / 1000,
+        currentZone: this.currentZone,
+        pendingZoneUnlock: this.pendingZoneUnlock,
+        allZonesCleared: this.allZonesCleared,
+        level: this.level,
+        xp: Math.round(this.xp * 100) / 100,
+        skillPoints: this.skillPoints,
+        equippedVessel: this.equippedVessel,
+        unlockedVessels: Array.from(this.unlockedVessels),
+        upgrades: { ...this.upgrades },
+        hasDrone: this.hasDrone,
+        droneUpgrades: { ...this.droneUpgrades },
+        droneCycles: this.drone.cyclesCompleted,
+        droneState: this.drone.state,
+        droneCarryKg: Math.round(this.drone.carryKg * 1000) / 1000,
+        droneTripsInCycle: this.drone.tripsInCycle,
+        droneCarriedInCycleKg: Math.round(this.drone.getCarriedInCycleKg() * 1000) / 1000,
+        skills: { ...this.skills },
+        foundRelicIds: Array.from(this.foundRelicIds),
+        revealedRelicIds: this.relics
+          .filter((r) => r.revealed && !r.collected)
+          .map((r) => r.def.id),
+        zoneMass,
+      };
+      localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+    } catch {
+      const now = performance.now();
+      if (now - this.lastQuotaToastAt > 30000) {
+        this.lastQuotaToastAt = now;
+        this.onToast({
+          title: 'Auto-Save Skipped',
+          subtitle: 'Browser storage is full or restricted.',
+          tone: 'rose',
+        });
+      }
+    }
+  }
+
+  public resetSave() {
+    try {
+      localStorage.removeItem(SAVE_KEY);
+    } catch {
+      // ignore
+    }
+    this.cash = 0;
+    this.totalEarned = 0;
+    this.totalKgRecycled = 0;
+    this.holdKg = 0;
+    this.currentZone = 1;
+    this.pendingZoneUnlock = false;
+    this.allZonesCleared = false;
+    this.level = 1;
+    this.xp = 0;
+    this.skillPoints = 0;
+    this.equippedVessel = 'skiff';
+    this.unlockedVessels = new Set(['skiff']);
+    this.upgrades = { hold: 0, boom: 0, turbine: 0, recycle: 0, engine: 0 };
+    this.hasDrone = false;
+    this.droneUpgrades = { droneSpeed: 0, droneHold: 0, droneBonus: 0 };
+    this.drone.reset();
+    this.skills = {};
+    this.foundRelicIds.clear();
+    this.overdriveActive = 0;
+    this.overdriveCooldown = 0;
+    this.sanctuaryAccum = 0;
+    this.keys.clear();
+    this.touchMoveX = 0;
+    this.touchMoveY = 0;
+    this.touchBoost = false;
+    this.particles.length = 0;
+    this.particlesWasActive = true;
+
+    this.field = new OceanDebrisField();
+    this.relics = generateRelics([], [], this.field);
+    this.clearedPctCache = 0;
+
+    this.boatPos.set(0, 0, 7.5);
+    this.boatYaw = Math.PI;
+    this.camYaw = Math.PI;
+    this.camPitch = -0.26;
+    this.camPosSmooth.set(0, 5.2, 16);
+    this.camLookSmooth.set(0, 0.5, 7.5);
+
+    this.boatRig.setVessel(this.equippedVessel);
+    for (const { group, beacon } of this.relicMeshes.values()) {
+      this.scene.remove(group, beacon);
+      disposeObjectTree(group);
+      disposeObjectTree(beacon);
+    }
+    this.relicMeshes.clear();
+    this.buildRelicMeshes();
+
+    for (const slot of this.renderedZones.values()) {
+      this.scene.remove(slot.plasticMesh, slot.drumMesh, slot.crateMesh);
+      slot.plasticMesh.dispose();
+      slot.drumMesh.dispose();
+      slot.crateMesh.dispose();
+    }
+    this.renderedZones.clear();
+    this.syncRenderedZones();
+    this.rebuildZoneBuoys();
+
+    this.emitStats();
+    this.onToast({
+      title: 'Fresh Ocean Sector',
+      subtitle: 'Zone 1 ready. Steer through floating plastic to clean the reef!',
+      tone: 'cyan',
+    });
+  }
+
+  private buildSkyLightsAndOcean() {
+    const sunDir = new THREE.Vector3(55, 48, 42).normalize();
+    const skyGeo = new THREE.SphereGeometry(340, 28, 16);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        sunDir: { value: sunDir },
+      },
+      vertexShader: `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 sunDir;
+        varying vec3 vDir;
+        void main() {
+          float h = clamp(vDir.y, 0.0, 1.0);
+          vec3 horizon = vec3(0.72, 0.92, 0.98);
+          vec3 zenith = vec3(0.08, 0.34, 0.68);
+          vec3 col = mix(horizon, zenith, smoothstep(0.0, 0.72, h));
+          float sun = max(dot(normalize(vDir), sunDir), 0.0);
+          col += vec3(1.0, 0.92, 0.72) * pow(sun, 48.0) * 0.65;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    this.skyMesh = new THREE.Mesh(skyGeo, skyMat);
+    this.scene.add(this.skyMesh);
+
+    this.scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 1.15));
+
+    const sun = new THREE.DirectionalLight(0xfff7ed, 2.0);
+    sun.position.copy(sunDir).multiplyScalar(64);
+    sun.castShadow = true;
+    const shadowSize = this.isLowPowerMobile ? 512 : 1024;
+    sun.shadow.mapSize.set(shadowSize, shadowSize);
+    sun.shadow.camera.near = 8;
+    sun.shadow.camera.far = 160;
+    const d = this.isLowPowerMobile ? 24 : 32;
+    sun.shadow.camera.left = -d;
+    sun.shadow.camera.right = d;
+    sun.shadow.camera.top = d;
+    sun.shadow.camera.bottom = -d;
+    sun.shadow.bias = -0.0005;
+    this.scene.add(sun);
+    this.scene.add(sun.target);
+    this.sunLight = sun;
+
+    const oceanGeo = new THREE.PlaneGeometry(700, 700, 1, 1);
+    oceanGeo.rotateX(-Math.PI / 2);
+    this.oceanMat = new THREE.MeshLambertMaterial({ color: 0x134e4a });
+    this.oceanMesh = new THREE.Mesh(oceanGeo, this.oceanMat);
+    this.oceanMesh.receiveShadow = true;
+    this.scene.add(this.oceanMesh);
+  }
+
+  private initDebrisAssets() {
+    this.plasticGeo = new THREE.DodecahedronGeometry(0.32, 0);
+    this.drumGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.65, 8);
+    this.drumGeo.rotateZ(Math.PI / 2);
+    this.crateGeo = new THREE.BoxGeometry(0.58, 0.34, 0.58);
+
+    this.debrisMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    this.debrisMat.customProgramCacheKey = () => 'ocean-debris-bob-v1';
+    this.debrisMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = this.bobUniforms.uTime;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          uniform float uTime;`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `vec3 transformed = vec3( position );
+          #ifdef USE_INSTANCING
+            vec3 instC = instanceMatrix[3].xyz;
+            float bob = sin(uTime * 2.2 + instC.x * 0.35 + instC.z * 0.28) * 0.08;
+            transformed.y += bob;
+          #endif`,
+        );
+    };
+  }
+
+  private syncRenderedZones() {
+    const visible = getVisibleZones(this.currentZone);
+    const visSet = new Set(visible);
+
+    for (const [z, slot] of this.renderedZones.entries()) {
+      if (!visSet.has(z)) {
+        this.scene.remove(slot.plasticMesh, slot.drumMesh, slot.crateMesh);
+        slot.plasticMesh.dispose();
+        slot.drumMesh.dispose();
+        slot.crateMesh.dispose();
+        this.renderedZones.delete(z);
+      }
+    }
+
+    for (const z of visible) {
+      if (this.renderedZones.has(z)) continue;
+      const data = this.field.zones.get(z);
+      if (!data || data.count === 0) continue;
+
+      const plasticMesh = new THREE.InstancedMesh(this.plasticGeo, this.debrisMat, data.count);
+      const drumMesh = new THREE.InstancedMesh(this.drumGeo, this.debrisMat, data.count);
+      const crateMesh = new THREE.InstancedMesh(this.crateGeo, this.debrisMat, data.count);
+      plasticMesh.frustumCulled = false;
+      drumMesh.frustumCulled = false;
+      crateMesh.frustumCulled = false;
+
+      const c = new THREE.Color();
+      for (let i = 0; i < data.count; i++) {
+        c.setHex(i % 3 === 0 ? 0x38bdf8 : i % 3 === 1 ? 0xf8fafc : 0x22d3ee);
+        plasticMesh.setColorAt(i, c);
+        c.setHex(i % 2 === 0 ? 0xef4444 : 0xf97316);
+        drumMesh.setColorAt(i, c);
+        c.setHex(0xb45309);
+        crateMesh.setColorAt(i, c);
+      }
+      if (plasticMesh.instanceColor) plasticMesh.instanceColor.needsUpdate = true;
+      if (drumMesh.instanceColor) drumMesh.instanceColor.needsUpdate = true;
+      if (crateMesh.instanceColor) crateMesh.instanceColor.needsUpdate = true;
+
+      const slot: RenderedZoneSlot = { plasticMesh, drumMesh, crateMesh };
+      this.renderedZones.set(z, slot);
+      this.updateAllDebrisForZone(data, slot);
+      this.scene.add(plasticMesh, drumMesh, crateMesh);
+    }
+  }
+
+  private updateSingleDebris(data: ZoneFieldData, slot: RenderedZoneSlot, idx: number) {
+    const m = data.mass[idx];
+    const k = data.kind[idx];
+    if (m <= 0.001) {
+      this.dummy.scale.set(0, 0, 0);
+      this.dummy.updateMatrix();
+      slot.plasticMesh.setMatrixAt(idx, this.dummy.matrix);
+      slot.drumMesh.setMatrixAt(idx, this.dummy.matrix);
+      slot.crateMesh.setMatrixAt(idx, this.dummy.matrix);
+      return;
+    }
+
+    const ratio = Math.max(0.4, m / data.initialMass[idx]);
+    this.dummy.position.set(data.posX[idx], 0.08, data.posZ[idx]);
+    this.dummy.rotation.set(0, data.yaw[idx], 0);
+    this.dummy.scale.set(ratio, ratio, ratio);
+    this.dummy.updateMatrix();
+
+    if (k === 0) {
+      slot.plasticMesh.setMatrixAt(idx, this.dummy.matrix);
+      this.dummy.scale.set(0, 0, 0);
+      this.dummy.updateMatrix();
+      slot.drumMesh.setMatrixAt(idx, this.dummy.matrix);
+      slot.crateMesh.setMatrixAt(idx, this.dummy.matrix);
+    } else if (k === 1) {
+      slot.drumMesh.setMatrixAt(idx, this.dummy.matrix);
+      this.dummy.scale.set(0, 0, 0);
+      this.dummy.updateMatrix();
+      slot.plasticMesh.setMatrixAt(idx, this.dummy.matrix);
+      slot.crateMesh.setMatrixAt(idx, this.dummy.matrix);
+    } else {
+      slot.crateMesh.setMatrixAt(idx, this.dummy.matrix);
+      this.dummy.scale.set(0, 0, 0);
+      this.dummy.updateMatrix();
+      slot.plasticMesh.setMatrixAt(idx, this.dummy.matrix);
+      slot.drumMesh.setMatrixAt(idx, this.dummy.matrix);
+    }
+  }
+
+  private updateAllDebrisForZone(data: ZoneFieldData, slot: RenderedZoneSlot) {
+    for (let i = 0; i < data.count; i++) this.updateSingleDebris(data, slot, i);
+    slot.plasticMesh.instanceMatrix.needsUpdate = true;
+    slot.drumMesh.instanceMatrix.needsUpdate = true;
+    slot.crateMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private rebuildZoneBuoys() {
+    disposeObjectTree(this.buoyGroup);
+    while (this.buoyGroup.children.length > 0) this.buoyGroup.remove(this.buoyGroup.children[0]);
+
+    const { outerRadius } = getZoneBounds(this.currentZone);
+    const buoyCount = Math.min(48, Math.max(18, Math.round((outerRadius * 2 * Math.PI) / 9)));
+    const buoyGeo = new THREE.CylinderGeometry(0.18, 0.3, 0.9, 8);
+    const buoyMat = new THREE.MeshLambertMaterial({ color: 0xf43f5e });
+    const mesh = new THREE.InstancedMesh(buoyGeo, buoyMat, buoyCount);
+    mesh.frustumCulled = false;
+
+    for (let i = 0; i < buoyCount; i++) {
+      const a = (i / buoyCount) * Math.PI * 2;
+      this.dummy.position.set(Math.cos(a) * outerRadius, 0.3, Math.sin(a) * outerRadius);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.set(1, 1, 1);
+      this.dummy.updateMatrix();
+      mesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    this.buoyGroup.add(mesh);
+  }
+
+  private buildRelicMeshes() {
+    for (const r of this.relics) {
+      if (r.collected) continue;
+      const group = new THREE.Group();
+      group.position.set(r.x, 0.45, r.z);
+
+      const geo =
+        r.def.shape === 'ring'
+          ? new THREE.TorusGeometry(0.28, 0.08, 10, 20)
+          : r.def.shape === 'chest'
+            ? new THREE.BoxGeometry(0.45, 0.32, 0.35)
+            : r.def.shape === 'compass'
+              ? new THREE.CylinderGeometry(0.28, 0.28, 0.1, 16)
+              : new THREE.OctahedronGeometry(0.3, 0);
+
+      const mesh = new THREE.Mesh(
+        geo,
+        new THREE.MeshLambertMaterial({
+          color: r.def.color,
+          emissive: r.def.color,
+          emissiveIntensity: 0.45,
+        }),
+      );
+      group.add(mesh);
+      group.visible = r.revealed;
+      this.scene.add(group);
+
+      const beaconGeo = new THREE.CylinderGeometry(0.08, 0.25, 16, 10, 1, true);
+      beaconGeo.translate(0, 8, 0);
+      const beacon = new THREE.Mesh(
+        beaconGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0x22d3ee,
+          transparent: true,
+          opacity: 0.42,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      beacon.position.set(r.x, 0, r.z);
+      beacon.visible = false;
+      this.scene.add(beacon);
+
+      this.relicMeshes.set(r.def.id, { group, beacon });
+    }
+  }
+
+  private buildParticlePool() {
+    const geo = new THREE.BoxGeometry(0.14, 0.1, 0.14);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    this.particleMesh = new THREE.InstancedMesh(geo, mat, this.MAX_PARTICLES);
+    this.particleMesh.frustumCulled = false;
+    this.particleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    for (let i = 0; i < this.MAX_PARTICLES; i++) {
+      this.dummy.scale.set(0, 0, 0);
+      this.dummy.updateMatrix();
+      this.particleMesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.particleMesh.instanceMatrix.needsUpdate = true;
+    this.scene.add(this.particleMesh);
+  }
+
+  // --- Computed Stats ---
+
+  public getHoldCapacity(): number {
+    const holdLvl = this.upgrades.hold || 0;
+    const skillRank = this.skills.log_barge || 0;
+    return 6.0 * Math.pow(1.45, holdLvl) * (1 + skillRank * 0.2);
+  }
+
+  public getEffectiveSkimRate(): number {
+    const base = VESSEL_MAP[this.equippedVessel].skimKgPerSec;
+    const upg = 1 + (this.upgrades.turbine || 0) * 0.25;
+    const sk = 1 + (this.skills.skim_vortex || 0) * 0.15;
+    const od = this.overdriveActive > 0 ? 2.8 : 1.0;
+    return base * upg * sk * od;
+  }
+
+  public getEffectiveRadius(): number {
+    const base = VESSEL_MAP[this.equippedVessel].skimRadius;
+    const upg = 1 + (this.upgrades.boom || 0) * 0.12;
+    const sk = 1 + (this.skills.skim_wide || 0) * 0.12;
+    const od = this.overdriveActive > 0 ? 1.45 : 1.0;
+    return base * upg * sk * od;
+  }
+
+  public getEffectivePricePerKg(): number {
+    const base = 1.2 + (this.upgrades.recycle || 0) * 0.4;
+    const sk = 1 + (this.skills.reef_bounty || 0) * 0.15;
+    return base * sk;
+  }
+
+  public getEffectiveSpeed(): number {
+    const base = VESSEL_MAP[this.equippedVessel].speed;
+    return base * (1 + (this.upgrades.engine || 0) * 0.1);
+  }
+
+  private checkZoneCompletion() {
+    if (this.currentZone >= TOTAL_ZONES) {
+      if (!this.allZonesCleared && this.field.snapTinyRemainderIfComplete(this.currentZone)) {
+        const data = this.field.zones.get(this.currentZone);
+        const slot = this.renderedZones.get(this.currentZone);
+        if (data && slot) this.updateAllDebrisForZone(data, slot);
+        this.clearedPctCache = 100;
+        this.allZonesCleared = true;
+        soundEngine.playRelic();
+        this.onToast({
+          title: 'All 15 Ocean Zones Restored!',
+          subtitle: 'Coral reef ecosystem fully thriving!',
+          tone: 'emerald',
+        });
+        this.saveGame();
+        this.emitStats();
+      }
+      return;
+    }
+
+    if (!this.pendingZoneUnlock) {
+      if (!this.field.snapTinyRemainderIfComplete(this.currentZone)) return;
+      const data = this.field.zones.get(this.currentZone);
+      const slot = this.renderedZones.get(this.currentZone);
+      if (data && slot) this.updateAllDebrisForZone(data, slot);
+      this.clearedPctCache = 100;
+      this.pendingZoneUnlock = true;
+      this.saveGame();
+    }
+
+    if (this.pendingZoneUnlock && this.cash >= ZONE_UNLOCK_COST) {
+      this.cash -= ZONE_UNLOCK_COST;
+      this.pendingZoneUnlock = false;
+      this.currentZone += 1;
+      this.syncRenderedZones();
+      this.rebuildZoneBuoys();
+      this.clearedPctCache = this.field.getZoneClearedPct(this.currentZone);
+      soundEngine.playRelic();
+      this.onToast({
+        title: `Zone ${this.currentZone} Reef Opened!`,
+        subtitle: 'Buoy perimeter expanded into deeper waters.',
+        tone: 'emerald',
+      });
+      this.saveGame();
+      this.emitStats();
+      return;
+    }
+
+    // Softlock prevention if cash < $200 with zero salvage/income left
+    if (
+      this.pendingZoneUnlock &&
+      this.cash < ZONE_UNLOCK_COST &&
+      this.holdKg < 0.05 &&
+      this.drone.carryKg < 0.05 &&
+      (this.skills.reef_sanctuary || 0) < 1 &&
+      !this.field.hasRemainingMassUpTo(this.currentZone)
+    ) {
+      const { outerRadius } = getZoneBounds(this.currentZone);
+      const hasRelic = this.relics.some(
+        (r) => !r.collected && Math.hypot(r.x, r.z) <= outerRadius,
+      );
+      if (!hasRelic) {
+        this.pendingZoneUnlock = false;
+        this.currentZone += 1;
+        this.syncRenderedZones();
+        this.rebuildZoneBuoys();
+        this.clearedPctCache = this.field.getZoneClearedPct(this.currentZone);
+        soundEngine.playRelic();
+        this.onToast({
+          title: 'Marine Grant: Next Zone Opened!',
+          subtitle: 'Eco-council waived the buoy expansion fee.',
+          tone: 'emerald',
+        });
+        this.saveGame();
+        this.emitStats();
+      }
+    }
+  }
+
+  // --- UI Actions ---
+
+  public setModalOpen(open: boolean) {
+    this.modalOpen = open;
+    if (open) {
+      this.keys.clear();
+      this.touchBoost = false;
+    }
+    this.emitStats();
+  }
+
+  public setPovMode(mode: PovMode) {
+    this.povMode = mode;
+    this.emitStats();
+  }
+
+  public requestPlay(preferTouch = false) {
+    soundEngine.unlock();
+    if (preferTouch || this.isTouchDevice || typeof this.renderer.domElement.requestPointerLock !== 'function') {
+      this.touchPlayActive = true;
+      this.emitStats();
+      return;
+    }
+    try {
+      const res = this.renderer.domElement.requestPointerLock() as unknown;
+      if (res && typeof (res as Promise<void>).catch === 'function') {
+        (res as Promise<void>).catch(() => {
+          this.touchPlayActive = true;
+          this.emitStats();
+        });
+      }
+    } catch {
+      this.touchPlayActive = true;
+      this.emitStats();
+    }
+  }
+
+  public exitPlay() {
+    this.touchPlayActive = false;
+    this.touchMoveX = 0;
+    this.touchMoveY = 0;
+    this.touchBoost = false;
+    this.keys.clear();
+    if (document.pointerLockElement === this.renderer.domElement) {
+      document.exitPointerLock?.();
+    }
+    this.emitStats();
+  }
+
+  public setTouchMove(x: number, y: number) {
+    this.touchMoveX = THREE.MathUtils.clamp(x, -1, 1);
+    this.touchMoveY = THREE.MathUtils.clamp(y, -1, 1);
+  }
+
+  public addTouchLook(dx: number, dy: number) {
+    if (!this.isActivePlay()) return;
+    this.camYaw -= dx * 0.0045;
+    this.camPitch = THREE.MathUtils.clamp(this.camPitch - dy * 0.0035, -0.75, -0.08);
+  }
+
+  public setTouchBoost(active: boolean) {
+    this.touchBoost = active;
+  }
+
+  public buyOrEquipVessel(id: VesselId) {
+    const def = VESSEL_MAP[id];
+    if (!def) return;
+    if (this.unlockedVessels.has(id)) {
+      this.equippedVessel = id;
+      this.boatRig.setVessel(id);
+      soundEngine.playUpgrade();
+      this.saveGame();
+      this.emitStats();
+      return;
+    }
+    if (this.cash < def.cost) return;
+    this.cash -= def.cost;
+    this.unlockedVessels.add(id);
+    this.equippedVessel = id;
+    this.boatRig.setVessel(id);
+    soundEngine.playUpgrade();
+    this.onToast({
+      title: `Launched ${def.name}!`,
+      subtitle: `${def.skimKgPerSec.toFixed(1)} kg/s • ${def.skimRadius.toFixed(1)}m boom`,
+      tone: 'cyan',
+    });
+    this.saveGame();
+    this.emitStats();
+  }
+
+  public buyUpgrade(id: UpgradeId) {
+    const def = UPGRADE_MAP[id];
+    if (!def) return;
+    const cur = this.upgrades[id] || 0;
+    const cost = getUpgradeCost(def, cur);
+    if (cur >= def.maxLevel || this.cash < cost) return;
+    this.cash -= cost;
+    this.upgrades[id] = cur + 1;
+    soundEngine.playUpgrade();
+    this.saveGame();
+    this.emitStats();
+  }
+
+  public buyDrone() {
+    if (this.hasDrone || this.cash < DRONE_PURCHASE_COST) return;
+    this.cash -= DRONE_PURCHASE_COST;
+    this.hasDrone = true;
+    soundEngine.playRelic();
+    this.onToast({
+      title: 'Autonomous Skimmer Drone Deployed!',
+      subtitle: 'Shuttles salvaged plastic from your barge to the Recycling Dock.',
+      tone: 'cyan',
+    });
+    this.saveGame();
+    this.emitStats();
+  }
+
+  public buyDroneUpgrade(id: DroneUpgradeId) {
+    if (!this.hasDrone) return;
+    const def = DRONE_UPGRADE_MAP[id];
+    if (!def) return;
+    const cur = this.droneUpgrades[id] || 0;
+    const cost = getUpgradeCost(def, cur);
+    if (cur >= def.maxLevel || this.cash < cost) return;
+    this.cash -= cost;
+    this.droneUpgrades[id] = cur + 1;
+    soundEngine.playUpgrade();
+    this.saveGame();
+    this.emitStats();
+  }
+
+  public buySkill(skillId: string) {
+    const def = SKILL_MAP[skillId];
+    if (!def) return;
+    const cur = this.skills[skillId] || 0;
+    if (cur >= def.maxRank || this.skillPoints < def.costPerRank) return;
+    if (def.requires && (this.skills[def.requires] || 0) < 1) return;
+    this.skillPoints -= def.costPerRank;
+    this.skills[skillId] = cur + 1;
+    soundEngine.playUpgrade();
+    this.saveGame();
+    this.emitStats();
+  }
+
+  public respecSkills() {
+    if (this.holdKg > 0.1) {
+      this.onToast({
+        title: 'Unload Cargo Hold First',
+        subtitle: 'Recycle at the Floating Dock before resetting skills.',
+        tone: 'rose',
+      });
+      return;
+    }
+    let refund = 0;
+    for (const [id, rank] of Object.entries(this.skills)) {
+      const def = SKILL_MAP[id];
+      refund += rank * (def ? def.costPerRank : 1);
+    }
+    this.skills = {};
+    this.overdriveActive = 0;
+    this.overdriveCooldown = 0;
+    this.skillPoints += refund;
+    soundEngine.playUpgrade();
+    this.saveGame();
+    this.emitStats();
+  }
+
+  public recycleAtDock() {
+    if (this.holdKg <= 0.05) return;
+    if (Math.hypot(this.boatPos.x - DOCK_POS.x, this.boatPos.z - DOCK_POS.z) > DOCK_INTERACT_RADIUS) {
+      return;
+    }
+    const kg = this.holdKg;
+    const price = this.getEffectivePricePerKg();
+    const earned = kg * price;
+
+    this.holdKg = 0;
+    this.cash += earned;
+    this.totalEarned += earned;
+    this.totalKgRecycled += kg;
+    this.grantXp(kg * 3.0);
+
+    soundEngine.playRecycle();
+    this.onToast({
+      title: `Recycled ${kg.toFixed(1)} kg Salvage`,
+      subtitle: `+$${earned.toFixed(2)} at $${price.toFixed(2)}/kg`,
+      tone: 'emerald',
+    });
+    this.checkZoneCompletion();
+    this.saveGame();
+    this.emitStats();
+  }
+
+  public triggerOverdrive() {
+    if ((this.skills.skim_overdrive || 0) < 1) return;
+    if (this.overdriveCooldown > 0 || this.overdriveActive > 0) return;
+    this.overdriveActive = 12;
+    this.overdriveCooldown = 32;
+    soundEngine.playOverdrive();
+    this.onToast({
+      title: 'TURBINE OVERDRIVE!',
+      subtitle: '2.8x skim speed & +45% boom width for 12s',
+      tone: 'cyan',
+    });
+    this.emitStats();
+  }
+
+  private grantXp(rawXp: number) {
+    if (!Number.isFinite(rawXp) || rawXp <= 0) return;
+    const mult = 1 + (this.skills.nav_xp || 0) * 0.25;
+    this.xp += rawXp * mult;
+    let up = false;
+    let guard = 0;
+    while (guard < 50 && this.xp >= xpNeededForLevel(this.level)) {
+      this.xp -= xpNeededForLevel(this.level);
+      this.level += 1;
+      this.skillPoints += 1;
+      up = true;
+      guard++;
+    }
+    if (up) {
+      soundEngine.playRelic();
+      this.onToast({
+        title: `Captain Level ${this.level}!`,
+        subtitle: '+1 Skill Point earned (Open Sonar Log)',
+        tone: 'amber',
+      });
+    }
+  }
+
+  private isActivePlay(): boolean {
+    return !this.modalOpen && !this.contextLost && (this.pointerLocked || this.touchPlayActive);
+  }
+
+  // --- Events ---
+
+  private onKeyDown = (e: KeyboardEvent) => {
+    soundEngine.unlock();
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+
+    if (e.code === 'KeyB') {
+      this.exitPlay();
+      this.onOpenModal('shop');
+      return;
+    }
+    if (e.code === 'KeyJ') {
+      this.exitPlay();
+      this.onOpenModal('journal');
+      return;
+    }
+    if (this.modalOpen) return;
+
+    this.keys.add(e.code);
+    if (!this.isActivePlay()) return;
+
+    if (e.code === 'KeyF') this.recycleAtDock();
+    else if (e.code === 'KeyQ') this.triggerOverdrive();
+    else if (e.code === 'KeyV') this.setPovMode(this.povMode === 'third' ? 'first' : 'third');
+  };
+
+  private onKeyUp = (e: KeyboardEvent) => {
+    this.keys.delete(e.code);
+  };
+
+  private onMouseMove = (e: MouseEvent) => {
+    if (!this.pointerLocked || this.modalOpen) return;
+    this.camYaw -= e.movementX * 0.0024;
+    this.camPitch = THREE.MathUtils.clamp(this.camPitch - e.movementY * 0.002, -0.75, -0.08);
+  };
+
+  private onPointerLockChange = () => {
+    this.pointerLocked = document.pointerLockElement === this.renderer.domElement;
+    if (!this.pointerLocked) this.keys.clear();
+    this.emitStats();
+  };
+
+  private onPointerLockError = () => {
+    if (!this.modalOpen) {
+      this.touchPlayActive = true;
+      this.emitStats();
+    }
+  };
+
+  private onWindowBlur = () => {
+    this.keys.clear();
+    this.touchBoost = false;
+    this.touchMoveX = 0;
+    this.touchMoveY = 0;
+  };
+
+  private onVisibilityChange = () => {
+    if (document.hidden) {
+      this.onWindowBlur();
+      this.saveGame();
+    }
+  };
+
+  private onContextLost = (e: Event) => {
+    e.preventDefault();
+    this.contextLost = true;
+    this.onWindowBlur();
+    this.onContextLostChange?.(true);
+    this.emitStats();
+  };
+
+  private onContextRestored = () => {
+    this.contextLost = false;
+    this.onContextLostChange?.(false);
+    this.onResize();
+    this.emitStats();
+  };
+
+  private onResize = () => {
+    if (!this.container) return;
+    const w = this.container.clientWidth || window.innerWidth || 360;
+    const h = this.container.clientHeight || window.innerHeight || 640;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  };
+
+  private bindEvents() {
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('mousemove', this.onMouseMove);
+    window.addEventListener('blur', this.onWindowBlur);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+    document.addEventListener('pointerlockchange', this.onPointerLockChange);
+    document.addEventListener('pointerlockerror', this.onPointerLockError);
+    window.addEventListener('resize', this.onResize);
+    window.addEventListener('orientationchange', this.onResize);
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(this.onResize);
+      this.resizeObserver.observe(this.container);
+    }
+  }
+
+  public dispose() {
+    cancelAnimationFrame(this.animFrameId);
+    if (document.pointerLockElement === this.renderer.domElement) {
+      document.exitPointerLock?.();
+    }
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('mousemove', this.onMouseMove);
+    window.removeEventListener('blur', this.onWindowBlur);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    document.removeEventListener('pointerlockchange', this.onPointerLockChange);
+    document.removeEventListener('pointerlockerror', this.onPointerLockError);
+    window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('orientationchange', this.onResize);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
+
+    this.saveGame();
+    for (const slot of this.renderedZones.values()) {
+      slot.plasticMesh.dispose();
+      slot.drumMesh.dispose();
+      slot.crateMesh.dispose();
+    }
+    this.renderedZones.clear();
+    this.plasticGeo?.dispose();
+    this.drumGeo?.dispose();
+    this.crateGeo?.dispose();
+    this.debrisMat?.dispose();
+    disposeObjectTree(this.buoyGroup);
+    disposeObjectTree(this.oceanMesh);
+    disposeObjectTree(this.skyMesh);
+    if (this.particleMesh) {
+      this.particleMesh.geometry.dispose();
+      (this.particleMesh.material as THREE.Material).dispose();
+      this.particleMesh.dispose();
+    }
+    for (const { group, beacon } of this.relicMeshes.values()) {
+      disposeObjectTree(group);
+      disposeObjectTree(beacon);
+    }
+    this.relicMeshes.clear();
+    this.boatRig.dispose();
+    this.drone.dispose();
+    this.envProps?.dispose();
+    this.renderer.dispose();
+    if (this.renderer.domElement.parentElement === this.container) {
+      this.container.removeChild(this.renderer.domElement);
+    }
+  }
+
+  // --- Main Loop ---
+
+  private animate = () => {
+    this.animFrameId = requestAnimationFrame(this.animate);
+    if (this.contextLost) return;
+
+    const rawDt = Math.min(0.05, this.clock.getDelta());
+    if (this.isLowPowerMobile) {
+      this.mobileFrameAccum += rawDt;
+      if (this.mobileFrameAccum < 0.0155) return;
+    }
+    const dt = this.isLowPowerMobile ? Math.min(0.05, this.mobileFrameAccum) : rawDt;
+    this.mobileFrameAccum = 0;
+
+    const elapsed = this.clock.elapsedTime;
+    const active = this.isActivePlay();
+    this.bobUniforms.uTime.value = elapsed;
+
+    if (active) {
+      this.updateTimers(dt);
+      this.updateRelics(dt, elapsed);
+      this.updateSkimming(dt);
+      if (this.hasDrone) this.updateDrone(dt, elapsed);
+    }
+    this.updateBoatMovement(dt);
+    this.updateCamera(dt);
+    this.updateShadowFrustum();
+    this.boatRig.update(dt, elapsed, {
+      speedNorm: this.isMovingNow ? (this.isBoostingNow ? 1.35 : 1.0) : 0,
+      turnRate: this.currentTurnRate,
+      holdRatio: this.holdKg / Math.max(0.1, this.getHoldCapacity()),
+      skimRadius: this.getEffectiveRadius(),
+      isSkimming: this.isSkimmingNow,
+      overdrive: this.overdriveActive > 0,
+      firstPerson: this.povMode === 'first',
+    });
+    this.updateEnvironment(dt, elapsed);
+    this.updateParticles(dt);
+
+    if (active) {
+      this.saveTimer += dt;
+      if (this.saveTimer > 5) {
+        this.saveTimer = 0;
+        this.saveGame();
+      }
+    }
+
+    this.uiSyncTimer += dt;
+    if (active !== this.lastEmittedActive || (active && this.uiSyncTimer > 0.15)) {
+      this.uiSyncTimer = 0;
+      this.lastEmittedActive = active;
+      this.emitStats();
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  private updateTimers(dt: number) {
+    if (this.overdriveActive > 0) this.overdriveActive = Math.max(0, this.overdriveActive - dt);
+    if (this.overdriveCooldown > 0) this.overdriveCooldown = Math.max(0, this.overdriveCooldown - dt);
+
+    if ((this.skills.reef_sanctuary || 0) >= 1 && this.clearedPctCache > 1) {
+      this.sanctuaryAccum += dt;
+      if (this.sanctuaryAccum >= 1.0) {
+        const grant = (this.clearedPctCache / 100) * 16.0;
+        this.cash += grant;
+        this.totalEarned += grant;
+        this.sanctuaryAccum -= 1.0;
+        this.checkZoneCompletion();
+      }
+    }
+  }
+
+  private updateBoatMovement(dt: number) {
+    const fwd = this._fwd.set(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
+    const right = this._right.set(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
+    const move = this._move.set(0, 0, 0);
+
+    if (this.isActivePlay()) {
+      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) move.add(fwd);
+      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) move.sub(fwd);
+      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) move.add(right);
+      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) move.sub(right);
+
+      if (Math.abs(this.touchMoveX) > 0.08 || Math.abs(this.touchMoveY) > 0.08) {
+        move.addScaledVector(fwd, this.touchMoveY);
+        move.addScaledVector(right, this.touchMoveX);
+      }
+    }
+
+    const boost =
+      this.keys.has('ShiftLeft') ||
+      this.keys.has('ShiftRight') ||
+      this.touchBoost ||
+      Math.hypot(this.touchMoveX, this.touchMoveY) > 0.85;
+    this.isBoostingNow = boost;
+    this.isMovingNow = move.lengthSq() > 0;
+
+    let turnRate = 0;
+    if (this.isMovingNow) {
+      move.normalize();
+      const targetYaw = Math.atan2(-move.x, -move.z);
+      let diff = targetYaw - this.boatYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      turnRate = diff;
+      this.boatYaw += diff * (1 - Math.exp(-8 * dt));
+
+      const spd = this.getEffectiveSpeed() * (boost ? 1.45 : 1.0);
+      this.boatPos.x += move.x * spd * dt;
+      this.boatPos.z += move.z * spd * dt;
+
+      // Clamp to active ocean zone buoy perimeter & keep clear of dock center
+      const maxR = getZoneBounds(this.currentZone).outerRadius - 1.2;
+      const dist = Math.hypot(this.boatPos.x, this.boatPos.z);
+      if (dist > maxR) {
+        this.boatPos.x = (this.boatPos.x / dist) * maxR;
+        this.boatPos.z = (this.boatPos.z / dist) * maxR;
+      } else if (dist < 4.2 && dist > 0.001) {
+        this.boatPos.x = (this.boatPos.x / dist) * 4.2;
+        this.boatPos.z = (this.boatPos.z / dist) * 4.2;
+      }
+
+      this.wakeTimer += dt;
+      if (this.wakeTimer > (boost ? 0.045 : 0.085)) {
+        this.wakeTimer = 0;
+        this.spawnParticles(
+          this.boatPos.x - Math.sin(this.boatYaw) * -1.4,
+          this.boatPos.z - Math.cos(this.boatYaw) * -1.4,
+          1,
+          0xe0f2fe,
+        );
+      }
+    }
+    this.currentTurnRate = turnRate;
+    this.boatRig.root.position.copy(this.boatPos);
+    this.boatRig.root.rotation.y = this.boatYaw;
+  }
+
+  private updateCamera(dt: number) {
+    const fwd = this._fwd.set(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
+    if (this.povMode === 'first') {
+      this.camera.position.set(this.boatPos.x, 1.35, this.boatPos.z);
+      this.camera.rotation.y = this.camYaw;
+      this.camera.rotation.x = THREE.MathUtils.clamp(this.camPitch + 0.12, -0.5, 0.35);
+      this.camPosSmooth.copy(this.camera.position);
+      this.camera.updateMatrixWorld();
+      return;
+    }
+
+    const alpha = 1 - Math.exp(-10 * dt);
+    const desiredPos = this._desiredPos
+      .copy(this.boatPos)
+      .addScaledVector(fwd, -7.8)
+      .setY(Math.max(2.0, 4.6 - this.camPitch * 4.5));
+    const desiredLook = this._desiredLook
+      .copy(this.boatPos)
+      .addScaledVector(fwd, 3.2)
+      .setY(0.6);
+
+    this.camPosSmooth.lerp(desiredPos, alpha);
+    this.camLookSmooth.lerp(desiredLook, alpha);
+    this.camera.position.copy(this.camPosSmooth);
+    this.camera.lookAt(this.camLookSmooth);
+    this.camera.updateMatrixWorld();
+  }
+
+  private updateShadowFrustum() {
+    if (!this.sunLight) return;
+    const frustumW = (this.isLowPowerMobile ? 24 : 32) * 2;
+    const size = this.isLowPowerMobile ? 512 : 1024;
+    const texel = frustumW / size;
+    const sx = Math.round(this.boatPos.x / texel) * texel;
+    const sz = Math.round(this.boatPos.z / texel) * texel;
+    this.sunLight.target.position.set(sx, 0, sz);
+    this.sunLight.target.updateMatrixWorld();
+    this.sunLight.position.set(sx + 42, 36, sz + 32);
+  }
+
+  private updateSkimming(dt: number) {
+    const cap = this.getHoldCapacity();
+    const space = Math.max(0, cap - this.holdKg);
+    if (space <= 0.01) {
+      this.isSkimmingNow = false;
+      return;
+    }
+
+    const autoRatio = Math.min(
+      0.7,
+      (this.skills.log_shredder || 0) * 0.12 + (this.skills.log_buoylink || 0) * 0.4,
+    );
+    const maxRaw = space / Math.max(0.3, 1 - autoRatio);
+    const budget = Math.min(this.getEffectiveSkimRate() * dt, maxRaw);
+
+    const { kgSkimmed, changedByZone } = this.field.skimAt(
+      this.currentZone,
+      this.boatPos.x,
+      this.boatPos.z,
+      this.getEffectiveRadius(),
+      budget,
+    );
+
+    if (kgSkimmed > 0) {
+      this.isSkimmingNow = true;
+      const autoKg = kgSkimmed * autoRatio;
+      this.holdKg = Math.min(cap, this.holdKg + (kgSkimmed - autoKg));
+      if (autoKg > 0) {
+        const earned = autoKg * this.getEffectivePricePerKg();
+        this.cash += earned;
+        this.totalEarned += earned;
+        this.totalKgRecycled += autoKg;
+        this.grantXp(autoKg * 3.0);
+      }
+      for (const [z, indices] of changedByZone.entries()) {
+        const data = this.field.zones.get(z);
+        const slot = this.renderedZones.get(z);
+        if (!data || !slot) continue;
+        for (const idx of indices) this.updateSingleDebris(data, slot, idx);
+        slot.plasticMesh.instanceMatrix.needsUpdate = true;
+        slot.drumMesh.instanceMatrix.needsUpdate = true;
+        slot.crateMesh.instanceMatrix.needsUpdate = true;
+      }
+      this.clearedPctCache = this.field.getZoneClearedPct(this.currentZone);
+      soundEngine.playSkimPop(VESSEL_MAP[this.equippedVessel].isMotorized);
+      this.spawnParticles(this.boatPos.x, this.boatPos.z, 2, 0x38bdf8);
+      this.checkZoneCompletion();
+    } else {
+      this.isSkimmingNow = false;
+    }
+  }
+
+  private updateDrone(dt: number, elapsed: number) {
+    const spd = 6.5 * (1 + (this.droneUpgrades.droneSpeed || 0) * 0.25);
+    const cap = this.getHoldCapacity() * (0.5 + (this.droneUpgrades.droneHold || 0) * 0.05);
+    this.drone.update(dt, elapsed, {
+      enabled: this.hasDrone,
+      speed: spd,
+      perTripCapacity: cap,
+      boatX: this.boatPos.x,
+      boatZ: this.boatPos.z,
+      holdKg: this.holdKg,
+      onPickupFromHold: this.droneOnPickup,
+      onDeliverToDock: this.droneOnDeliver,
+      onCycleBonus: this.droneOnBonus,
+    });
+  }
+
+  private updateRelics(dt: number, elapsed: number) {
+    const hasFlare = (this.skills.nav_beacon || 0) >= 1;
+    this.relicCheckTimer += dt;
+    const checkDebris = this.relicCheckTimer >= 0.35;
+    if (checkDebris) this.relicCheckTimer = 0;
+
+    const maxR = getZoneBounds(this.currentZone).outerRadius;
+
+    for (const r of this.relics) {
+      if (r.collected) continue;
+      const entry = this.relicMeshes.get(r.def.id);
+      if (!entry) continue;
+
+      const inZone = Math.hypot(r.x, r.z) <= maxR;
+      entry.beacon.visible = hasFlare && inZone;
+
+      if (!r.revealed && checkDebris && inZone) {
+        if (this.field.getLocalDebrisAt(r.x, r.z, this.currentZone) <= 0.25) {
+          r.revealed = true;
+          this.onToast({
+            title: `Sunken Relic Surfaced: ${r.def.name}!`,
+            subtitle: 'Sail over it to recover!',
+            tone: 'amber',
+          });
+        }
+      }
+
+      if (r.revealed) {
+        entry.group.visible = true;
+        entry.group.rotation.y = elapsed * 1.6;
+        entry.group.position.y = 0.45 + Math.sin(elapsed * 2.8) * 0.1;
+
+        if (Math.hypot(this.boatPos.x - r.x, this.boatPos.z - r.z) <= 2.8) {
+          r.collected = true;
+          this.foundRelicIds.add(r.def.id);
+          entry.group.visible = false;
+          entry.beacon.visible = false;
+
+          const mult = 1 + (this.skills.reef_relic || 0) * 0.35;
+          const cashReward = Math.round(r.def.rewardCash * mult);
+          this.cash += cashReward;
+          this.totalEarned += cashReward;
+          this.grantXp(r.def.rewardXp);
+          soundEngine.playRelic();
+
+          this.onToast({
+            title: `Recovered: ${r.def.name}`,
+            subtitle: `+$${cashReward} & +${r.def.rewardXp} XP • "${r.def.lore}"`,
+            tone: 'emerald',
+          });
+          this.checkZoneCompletion();
+          this.saveGame();
+          this.emitStats();
+        }
+      }
+    }
+  }
+
+  private updateEnvironment(dt: number, elapsed: number) {
+    this.envProps.radarSpinner.rotation.y += dt * 1.4;
+    this.envProps.clouds.position.x = Math.sin(elapsed * 0.025) * 20;
+    (this.envProps.dockRing.material as THREE.MeshBasicMaterial).opacity =
+      0.4 + Math.sin(elapsed * 3) * 0.18;
+
+    // Shift water color smoothly from murky green-teal to crystal turquoise as zone clears
+    const cleanT = Math.min(1, (this.clearedPctCache + (this.currentZone - 1) * 15) / 100);
+    this.oceanMat.color.lerpColors(this._murkyColor, this._cleanColor, cleanT);
+
+    // Animate visible reef fish school proportionally to cleaned percentage
+    const activeFish = this.getActiveFishCount();
+    for (let i = 0; i < this.envProps.fishRadii.length; i++) {
+      if (i < activeFish) {
+        const ang = this.envProps.fishAngles[i] + elapsed * this.envProps.fishSpeeds[i];
+        const rad = this.envProps.fishRadii[i];
+        this.dummy.position.set(Math.cos(ang) * rad, 0.04, Math.sin(ang) * rad);
+        this.dummy.rotation.set(0, -ang, 0);
+        this.dummy.scale.set(1, 1, 1);
+      } else {
+        this.dummy.scale.set(0, 0, 0);
+      }
+      this.dummy.updateMatrix();
+      this.envProps.fishMesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.envProps.fishMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private getActiveFishCount(): number {
+    const score = (this.currentZone - 1) * 6 + Math.round((this.clearedPctCache / 100) * 12);
+    return Math.min(this.envProps.fishRadii.length, Math.max(4, score));
+  }
+
+  private spawnParticles(wx: number, wz: number, count: number, colorHex: number) {
+    for (let i = 0; i < count; i++) {
+      if (this.particles.length >= this.MAX_PARTICLES) {
+        this.particles[0] = this.particles[this.particles.length - 1];
+        this.particles.pop();
+      }
+      this.particles.push({
+        x: wx + (Math.random() - 0.5) * 1.1,
+        y: 0.25 + Math.random() * 0.4,
+        z: wz + (Math.random() - 0.5) * 1.1,
+        vx: (Math.random() - 0.5) * 2.4,
+        vy: 1.5 + Math.random() * 2.0,
+        vz: (Math.random() - 0.5) * 2.4,
+        life: 0,
+        maxLife: 0.4 + Math.random() * 0.35,
+        colorHex,
+      });
+    }
+  }
+
+  private updateParticles(dt: number) {
+    if (this.particles.length === 0 && !this.particlesWasActive) return;
+
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        this.particles[i] = this.particles[this.particles.length - 1];
+        this.particles.pop();
+        continue;
+      }
+      p.vy -= 6.5 * dt;
+      p.x += p.vx * dt;
+      p.y = Math.max(0.03, p.y + p.vy * dt);
+      p.z += p.vz * dt;
+    }
+
+    const activeCount = this.particles.length;
+    for (let i = 0; i < activeCount; i++) {
+      const p = this.particles[i];
+      const s = 1 - p.life / p.maxLife;
+      this.dummy.position.set(p.x, p.y, p.z);
+      this.dummy.rotation.set(p.life * 6, p.life * 4, 0);
+      this.dummy.scale.set(s, s, s);
+      this.dummy.updateMatrix();
+      this.particleMesh.setMatrixAt(i, this.dummy.matrix);
+      this._pColor.setHex(p.colorHex);
+      this.particleMesh.setColorAt(i, this._pColor);
+    }
+
+    if (this.particlesWasActive || activeCount > 0) {
+      this.dummy.scale.set(0, 0, 0);
+      this.dummy.updateMatrix();
+      for (let i = activeCount; i < this.MAX_PARTICLES; i++) {
+        this.particleMesh.setMatrixAt(i, this.dummy.matrix);
+      }
+      this.particleMesh.instanceMatrix.needsUpdate = true;
+      if (this.particleMesh.instanceColor && activeCount > 0) {
+        this.particleMesh.instanceColor.needsUpdate = true;
+      }
+    }
+    this.particlesWasActive = activeCount > 0;
+  }
+
+  private emitStats() {
+    const distDock = Math.hypot(this.boatPos.x - DOCK_POS.x, this.boatPos.z - DOCK_POS.z);
+    const pingRange = 10 + (this.skills.nav_sonar || 0) * 8;
+    const maxR = getZoneBounds(this.currentZone).outerRadius;
+    let nearestRelic: number | null = null;
+    for (const r of this.relics) {
+      if (r.collected) continue;
+      if (Math.hypot(r.x, r.z) > maxR) continue;
+      const d = Math.hypot(this.boatPos.x - r.x, this.boatPos.z - r.z);
+      if (d <= pingRange && (nearestRelic === null || d < nearestRelic)) nearestRelic = d;
+    }
+
+    this.onStatsUpdate({
+      cash: this.cash,
+      totalEarned: this.totalEarned,
+      totalKgRecycled: this.totalKgRecycled,
+      holdKg: this.holdKg,
+      holdCapacity: this.getHoldCapacity(),
+      zoneClearedPct: this.clearedPctCache,
+      currentZone: this.currentZone,
+      totalZones: TOTAL_ZONES,
+      zoneUnlockCost: ZONE_UNLOCK_COST,
+      pendingZoneUnlock: this.pendingZoneUnlock,
+      allZonesCleared: this.allZonesCleared,
+      level: this.level,
+      xp: this.xp,
+      xpToNext: xpNeededForLevel(this.level),
+      skillPoints: this.skillPoints,
+      equippedVessel: this.equippedVessel,
+      unlockedVessels: Array.from(this.unlockedVessels),
+      upgrades: { ...this.upgrades },
+      hasDrone: this.hasDrone,
+      droneUpgrades: { ...this.droneUpgrades },
+      droneStateLabel: this.drone.getStateLabel(),
+      droneCarryKg: this.drone.carryKg,
+      droneCycles: this.drone.cyclesCompleted,
+      skills: { ...this.skills },
+      foundRelicIds: Array.from(this.foundRelicIds),
+      nearDock: distDock <= DOCK_INTERACT_RADIUS,
+      nearRelicDistance: nearestRelic,
+      overdriveActive: this.overdriveActive,
+      overdriveCooldown: this.overdriveCooldown,
+      isPlaying: this.isActivePlay(),
+      isTouchDevice: this.isTouchDevice,
+      povMode: this.povMode,
+      effectiveSkimRate: this.getEffectiveSkimRate(),
+      effectiveRadius: this.getEffectiveRadius(),
+      effectivePricePerKg: this.getEffectivePricePerKg(),
+      effectiveSpeed: this.getEffectiveSpeed(),
+      reefFishCount: this.getActiveFishCount(),
+    });
+  }
+}

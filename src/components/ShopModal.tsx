@@ -1,0 +1,307 @@
+import React from 'react';
+import {
+  DRONE_PURCHASE_COST,
+  DRONE_UPGRADES,
+  getUpgradeCost,
+  UPGRADES,
+  VESSELS,
+} from '../data/gameData';
+import { DroneUpgradeId, GameStatsSnapshot, UpgradeId, VesselId } from '../types/game';
+import { Anchor, Bot, Check, Lock, Ship, Wrench, X } from 'lucide-react';
+
+interface ShopModalProps {
+  stats: GameStatsSnapshot;
+  onClose: () => void;
+  onBuyOrEquipVessel: (id: VesselId) => void;
+  onBuyUpgrade: (id: UpgradeId) => void;
+  onBuyDrone: () => void;
+  onBuyDroneUpgrade: (id: DroneUpgradeId) => void;
+}
+
+export const ShopModal: React.FC<ShopModalProps> = ({
+  stats,
+  onClose,
+  onBuyOrEquipVessel,
+  onBuyUpgrade,
+  onBuyDrone,
+  onBuyDroneUpgrade,
+}) => {
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="marina-shop-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-2 backdrop-blur-sm sm:p-4"
+    >
+      <div className="flex max-h-[88dvh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-cyan-500/30 bg-slate-950/95 shadow-2xl">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/80 px-4 py-3 sm:px-6 sm:py-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-400">
+              <Anchor className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 id="marina-shop-title" className="text-base font-bold text-slate-100 sm:text-lg">
+                Marina Salvage Shipyard
+              </h2>
+              <p className="text-xs text-slate-400">
+                Zone {stats.currentZone}/{stats.totalZones} • Expands on clear ($
+                {stats.zoneUnlockCost})
+              </p>
+            </div>
+          </div>
+
+          <div className="ml-auto flex items-center gap-3">
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-right sm:px-4">
+              <div className="text-[10px] font-medium uppercase tracking-wider text-emerald-300">
+                Available Cash
+              </div>
+              <div className="text-base font-bold text-emerald-400 sm:text-lg">
+                ${stats.cash.toFixed(2)}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Shipyard"
+              className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-2 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 border-b border-slate-800/80 bg-slate-900/40 px-4 py-2.5 text-xs sm:grid-cols-4 sm:px-6">
+          <div className="text-slate-400">
+            Skim Rate:{' '}
+            <span className="font-semibold text-cyan-300">
+              {stats.effectiveSkimRate.toFixed(1)} kg/s
+            </span>
+          </div>
+          <div className="text-slate-400">
+            Boom Span:{' '}
+            <span className="font-semibold text-amber-300">
+              {stats.effectiveRadius.toFixed(1)} m
+            </span>
+          </div>
+          <div className="text-slate-400">
+            Hold Cap:{' '}
+            <span className="font-semibold text-slate-100">
+              {stats.holdCapacity.toFixed(1)} kg
+            </span>
+          </div>
+          <div className="text-slate-400">
+            Payout:{' '}
+            <span className="font-semibold text-emerald-300">
+              ${stats.effectivePricePerKg.toFixed(2)}/kg
+            </span>
+          </div>
+        </div>
+
+        <div className="touch-pan-y grid flex-1 grid-cols-1 gap-6 overflow-y-auto p-4 sm:p-6 lg:grid-cols-2">
+          <div>
+            <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-cyan-400">
+              <Ship className="h-4 w-4" />
+              Salvage Vessels
+            </div>
+            <div className="space-y-2.5">
+              {VESSELS.map((v) => {
+                const owned = stats.unlockedVessels.includes(v.id);
+                const equipped = stats.equippedVessel === v.id;
+                const canAfford = stats.cash >= v.cost;
+                return (
+                  <div
+                    key={v.id}
+                    className={`flex items-center justify-between gap-3 rounded-xl border p-3.5 ${
+                      equipped
+                        ? 'border-cyan-400/70 bg-cyan-500/10'
+                        : 'border-slate-800 bg-slate-900/60'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="inline-block h-2.5 w-2.5 rounded-full"
+                          style={{ backgroundColor: v.color }}
+                        />
+                        <span className="font-semibold text-slate-100">{v.name}</span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-slate-400">{v.tagline}</p>
+                      <div className="mt-1.5 flex flex-wrap gap-3 text-[11px] text-slate-300">
+                        <span>{v.skimKgPerSec.toFixed(1)} kg/s</span>
+                        <span>•</span>
+                        <span>{v.skimRadius.toFixed(1)}m boom</span>
+                        <span>•</span>
+                        <span>{v.speed.toFixed(1)} m/s</span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onBuyOrEquipVessel(v.id)}
+                      disabled={!owned && !canAfford}
+                      className={`shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+                        equipped
+                          ? 'border border-cyan-400/40 bg-cyan-500/20 text-cyan-300 cursor-default'
+                          : owned
+                            ? 'bg-slate-700 text-white hover:bg-slate-600'
+                            : canAfford
+                              ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                              : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                      }`}
+                    >
+                      {equipped ? (
+                        <span className="flex items-center gap-1">
+                          <Check className="h-3.5 w-3.5" /> Active
+                        </span>
+                      ) : owned ? (
+                        'Launch'
+                      ) : (
+                        <span className="flex items-center gap-1">
+                          {!canAfford && <Lock className="h-3 w-3" />}
+                          ${v.cost.toLocaleString()}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-6">
+            <div>
+              <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-400">
+                <Wrench className="h-4 w-4" />
+                Skimmer Upgrades
+              </div>
+              <div className="space-y-2.5">
+                {UPGRADES.map((up) => {
+                  const lvl = stats.upgrades[up.id] || 0;
+                  const isMax = lvl >= up.maxLevel;
+                  const cost = getUpgradeCost(up, lvl);
+                  const canAfford = stats.cash >= cost && !isMax;
+                  return (
+                    <div
+                      key={up.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-slate-100">{up.name}</span>
+                          <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-amber-300">
+                            Lv {lvl}/{up.maxLevel}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-400">{up.description}</p>
+                        <div className="mt-1 text-[11px] text-cyan-300">
+                          Current: <span className="font-semibold">{up.unitLabel(lvl)}</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onBuyUpgrade(up.id)}
+                        disabled={!canAfford}
+                        className={`shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+                          isMax
+                            ? 'border border-amber-500/30 bg-slate-800 text-amber-400 cursor-default'
+                            : canAfford
+                              ? 'bg-cyan-500 text-slate-950 hover:bg-cyan-400'
+                              : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                        }`}
+                      >
+                        {isMax ? 'MAXED' : `$${cost.toLocaleString()}`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-400">
+                <Bot className="h-4 w-4" />
+                Autonomous Skimmer Drone
+              </div>
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-950/20 p-3.5">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-slate-100">Hydrofoil Cargo Drone</span>
+                      {stats.hasDrone && (
+                        <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[11px] text-emerald-300">
+                          Active ({stats.droneCycles} cycles)
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-300">
+                      Shuttles plastic from your barge to the Recycling Dock and pays bonus eco-bounty
+                      every 2 trips.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onBuyDrone}
+                    disabled={stats.hasDrone || stats.cash < DRONE_PURCHASE_COST}
+                    className={`shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+                      stats.hasDrone
+                        ? 'border border-emerald-400/40 bg-emerald-500/20 text-emerald-300 cursor-default'
+                        : stats.cash >= DRONE_PURCHASE_COST
+                          ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                          : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                    }`}
+                  >
+                    {stats.hasDrone ? 'DEPLOYED' : `$${DRONE_PURCHASE_COST}`}
+                  </button>
+                </div>
+
+                {DRONE_UPGRADES.map((up) => {
+                  const lvl = stats.droneUpgrades[up.id] || 0;
+                  const isMax = lvl >= up.maxLevel;
+                  const cost = getUpgradeCost(up, lvl);
+                  const canAfford = stats.hasDrone && stats.cash >= cost && !isMax;
+                  return (
+                    <div
+                      key={up.id}
+                      className={`flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 ${
+                        !stats.hasDrone ? 'opacity-55' : ''
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-slate-100">{up.name}</span>
+                          <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-emerald-300">
+                            Lv {lvl}/{up.maxLevel}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-400">{up.description}</p>
+                        <div className="mt-1 text-[11px] text-emerald-300">
+                          Current: <span className="font-semibold">{up.unitLabel(lvl)}</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onBuyDroneUpgrade(up.id)}
+                        disabled={!canAfford}
+                        className={`shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+                          isMax
+                            ? 'border border-amber-500/30 bg-slate-800 text-amber-400 cursor-default'
+                            : canAfford
+                              ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                              : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                        }`}
+                      >
+                        {isMax ? 'MAXED' : !stats.hasDrone ? 'Locked' : `$${cost.toLocaleString()}`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

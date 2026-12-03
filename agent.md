@@ -1,0 +1,42 @@
+# Repository Agent Ledger — Tide & Salvage
+
+> Single-file orientation ledger for any AI agent or developer working on this repository.
+
+## 1. Repository & Contact Metadata
+- **Project Name:** Tide & Salvage — 3D Ocean Skimmer & Reef Cleaner Game
+- **GitHub Repository:** *(Not yet created — suggested: `https://github.com/ayushkushwaha020/tide-and-salvage`)*
+- **Owner / Maintainer Contact:** `Ayush Kushwaha <ayushkush880@gmail.com>`
+- **Local Workspace Path:** `F:\anti gravity\tide-and-salvage`
+- **Initial Creation Date:** `2026-12-03`
+
+---
+
+## 2. Commit History & Count
+- **Total Commits:** `1`
+- **Recorded History:**
+  1. `HEAD` (`feat: initialize Tide & Salvage 3D ocean skimmer game`) | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Initial playable 3D ocean-cleaning browser game with 15 zones, 5 vessels, autonomous skimmer drone, reef fish restoration, sonar skill tree, mobile touch controls, and Render config
+
+---
+
+## 3. Commands Used
+```bash
+npm ci
+npx tsc -b
+npm run dev -- --port 5173
+npm run build
+```
+
+---
+
+## 4. Render Deployment Configuration
+- **Blueprint:** `render.yaml` (`static` site, `npm ci && npm run build`, publish `dist`, SPA fallback + security headers)
+
+---
+
+## 5. Architecture & File Map
+- `src/engine/OceanScene.ts` (`OceanScene`) — Three.js loop, 3-zone instanced debris window (`[prev, current, next]`), boat steering, auto-skimming, water-clarity color transition, texel-snapped shadows, `webglcontextlost` recovery, and validated `localStorage` persistence (`tide_and_salvage_v1`).
+- `src/engine/oceanField.ts` (`OceanDebrisField`) — 15 concentric ocean zones with 2D spatial bucket grid (`O(1)` skim & relic checks).
+- `src/engine/boatAndProps.ts` (`SalvageBoatRig`, `buildOceanEnvironment`) — 5 vessel tiers, floating dock, instanced atoll islands, clouds, and animated reef fish schools.
+- `src/engine/SkimmerDrone.ts` (`SkimmerDrone`) — Autonomous hydrofoil cargo drone with persisted shuttle state.
+- `src/audio/soundEngine.ts` (`soundEngine`) — Zero-dependency Web Audio synthesizer.
+- `src/components/` — `ErrorBoundary.tsx`, `HUD.tsx`, `MobileControls.tsx`, `ShopModal.tsx`, `JournalModal.tsx`, `ToastFeed.tsx`.

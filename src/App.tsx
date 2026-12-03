@@ -1,0 +1,292 @@
+import { useEffect, useRef, useState } from 'react';
+import { soundEngine } from './audio/soundEngine';
+import { HUD } from './components/HUD';
+import { JournalModal } from './components/JournalModal';
+import { MobileControls } from './components/MobileControls';
+import { ShopModal } from './components/ShopModal';
+import { ToastFeed } from './components/ToastFeed';
+import { OceanScene } from './engine/OceanScene';
+import {
+  DroneUpgradeId,
+  GameStatsSnapshot,
+  PovMode,
+  ToastItem,
+  UpgradeId,
+  VesselId,
+} from './types/game';
+
+const HUD_SCALE_KEY = 'tide_salvage_hud_scale';
+
+const INITIAL_STATS: GameStatsSnapshot = {
+  cash: 0,
+  totalEarned: 0,
+  totalKgRecycled: 0,
+  holdKg: 0,
+  holdCapacity: 6.0,
+  zoneClearedPct: 0,
+  currentZone: 1,
+  totalZones: 15,
+  zoneUnlockCost: 200,
+  pendingZoneUnlock: false,
+  allZonesCleared: false,
+  level: 1,
+  xp: 0,
+  xpToNext: 40,
+  skillPoints: 0,
+  equippedVessel: 'skiff',
+  unlockedVessels: ['skiff'],
+  upgrades: { hold: 0, boom: 0, turbine: 0, recycle: 0, engine: 0 },
+  hasDrone: false,
+  droneUpgrades: { droneSpeed: 0, droneHold: 0, droneBonus: 0 },
+  droneStateLabel: 'Standby at Dock',
+  droneCarryKg: 0,
+  droneCycles: 0,
+  skills: {},
+  foundRelicIds: [],
+  nearDock: true,
+  nearRelicDistance: null,
+  overdriveActive: 0,
+  overdriveCooldown: 0,
+  isPlaying: false,
+  isTouchDevice:
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(pointer: coarse)').matches ||
+      ('ontouchstart' in window && window.innerWidth < 1024)),
+  povMode: 'third',
+  effectiveSkimRate: 1.4,
+  effectiveRadius: 1.9,
+  effectivePricePerKg: 1.2,
+  effectiveSpeed: 7.2,
+  reefFishCount: 4,
+};
+
+function readInitialHudScale(): number {
+  try {
+    const raw = localStorage.getItem(HUD_SCALE_KEY);
+    if (!raw) return 0.95;
+    const val = parseFloat(raw);
+    return Number.isFinite(val) ? Math.max(0.7, Math.min(1.3, val)) : 0.95;
+  } catch {
+    return 0.95;
+  }
+}
+
+export function App() {
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const sceneRef = useRef<OceanScene | null>(null);
+  const toastIdRef = useRef(1);
+
+  const [stats, setStats] = useState<GameStatsSnapshot>(INITIAL_STATS);
+  const [modal, setModal] = useState<'shop' | 'journal' | null>(null);
+  const [muted, setMuted] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [hudScale, setHudScale] = useState<number>(readInitialHudScale);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [webglError, setWebglError] = useState<string | null>(null);
+  const [contextLost, setContextLost] = useState(false);
+
+  const isStandalone =
+    typeof window !== 'undefined' &&
+    (window.matchMedia?.('(display-mode: standalone)').matches ||
+      (window.navigator as Navigator & { standalone?: boolean }).standalone === true);
+  const fullscreenSupported =
+    typeof document !== 'undefined' &&
+    !isStandalone &&
+    Boolean(
+      document.fullscreenEnabled ||
+        (document as Document & { webkitFullscreenEnabled?: boolean }).webkitFullscreenEnabled,
+    );
+
+  const pushToast = (toast: Omit<ToastItem, 'id'>) => {
+    const id = toastIdRef.current++;
+    setToasts((prev) => [...prev.slice(-3), { ...toast, id }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+    }, 4200);
+  };
+
+  useEffect(() => {
+    if (!mountRef.current) return;
+    try {
+      const game = new OceanScene(mountRef.current, {
+        onStatsUpdate: setStats,
+        onToast: pushToast,
+        onOpenModal: (next) => setModal((prev) => (prev === next ? null : next)),
+        onContextLostChange: setContextLost,
+      });
+      sceneRef.current = game;
+      return () => {
+        game.dispose();
+        sceneRef.current = null;
+      };
+    } catch (err) {
+      setWebglError(
+        err instanceof Error ? err.message : 'WebGL could not be initialized on this browser.',
+      );
+      return undefined;
+    }
+  }, []);
+
+  useEffect(() => {
+    sceneRef.current?.setModalOpen(modal !== null);
+  }, [modal]);
+
+  useEffect(() => {
+    const onFs = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element };
+      setIsFullscreen(Boolean(document.fullscreenElement || doc.webkitFullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFs);
+    document.addEventListener('webkitfullscreenchange', onFs);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFs);
+      document.removeEventListener('webkitfullscreenchange', onFs);
+    };
+  }, []);
+
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.code === 'Escape' && modal !== null) setModal(null);
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [modal]);
+
+  const handleToggleFullscreen = async () => {
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element;
+      webkitExitFullscreen?: () => Promise<void>;
+    };
+    const root = document.documentElement as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void>;
+    };
+    try {
+      if (document.fullscreenElement || doc.webkitFullscreenElement) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (doc.webkitExitFullscreen) await doc.webkitExitFullscreen();
+      } else if (root.requestFullscreen) {
+        await root.requestFullscreen();
+      } else if (root.webkitRequestFullscreen) {
+        await root.webkitRequestFullscreen();
+      }
+    } catch {
+      pushToast({
+        title: 'Fullscreen Blocked',
+        subtitle: 'Browser prevented fullscreen transition.',
+        tone: 'amber',
+      });
+    }
+  };
+
+  const handleChangeHudScale = (next: number) => {
+    const clamped = Math.round(Math.max(0.7, Math.min(1.3, next)) * 100) / 100;
+    setHudScale(clamped);
+    try {
+      localStorage.setItem(HUD_SCALE_KEY, String(clamped));
+    } catch {
+      // ignore
+    }
+  };
+
+  return (
+    <main className="relative h-[100dvh] w-screen overflow-hidden bg-slate-950">
+      <div ref={mountRef} className="h-full w-full touch-none" aria-label="3D Ocean Viewport" />
+
+      {webglError && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950 p-6 text-center">
+          <div className="max-w-sm rounded-2xl border border-rose-500/40 bg-slate-900 p-6">
+            <h1 className="text-lg font-bold text-rose-300">3D Graphics Unavailable</h1>
+            <p className="mt-2 text-xs text-slate-300">{webglError}</p>
+          </div>
+        </div>
+      )}
+
+      {contextLost && !webglError && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-6 text-center backdrop-blur-sm">
+          <div className="max-w-sm rounded-2xl border border-cyan-500/40 bg-slate-900 p-6 shadow-2xl">
+            <h2 className="text-base font-bold text-cyan-300">3D Graphics Paused</h2>
+            <p className="mt-2 text-xs text-slate-300">
+              Your device temporarily paused WebGL graphics. Progress is saved automatically.
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mt-4 rounded-xl bg-cyan-500 px-4 py-2 text-xs font-bold text-slate-950"
+            >
+              Restore View
+            </button>
+          </div>
+        </div>
+      )}
+
+      {stats.isTouchDevice && stats.isPlaying && modal === null && (
+        <MobileControls
+          stats={stats}
+          hudScale={hudScale}
+          onTouchMove={(x, y) => sceneRef.current?.setTouchMove(x, y)}
+          onTouchLook={(dx, dy) => sceneRef.current?.addTouchLook(dx, dy)}
+          onTouchBoost={(active) => sceneRef.current?.setTouchBoost(active)}
+          onTriggerOverdrive={() => sceneRef.current?.triggerOverdrive()}
+        />
+      )}
+
+      <HUD
+        stats={stats}
+        muted={muted}
+        isFullscreen={isFullscreen}
+        fullscreenSupported={fullscreenSupported}
+        hudScale={hudScale}
+        modalOpen={modal !== null}
+        onEnterOcean={() => sceneRef.current?.requestPlay(stats.isTouchDevice)}
+        onExitPlay={() => sceneRef.current?.exitPlay()}
+        onOpenShop={() => {
+          sceneRef.current?.exitPlay();
+          setModal('shop');
+        }}
+        onOpenJournal={() => {
+          sceneRef.current?.exitPlay();
+          setModal('journal');
+        }}
+        onToggleMute={() => {
+          const next = !muted;
+          soundEngine.setMuted(next);
+          setMuted(next);
+        }}
+        onToggleFullscreen={handleToggleFullscreen}
+        onChangeHudScale={handleChangeHudScale}
+        onRecycleAtDock={() => sceneRef.current?.recycleAtDock()}
+        onTriggerOverdrive={() => sceneRef.current?.triggerOverdrive()}
+        onResetSector={() => {
+          if (window.confirm('Start a fresh ocean sector and reset your progress?')) {
+            sceneRef.current?.resetSave();
+          }
+        }}
+        onSetPov={(m: PovMode) => sceneRef.current?.setPovMode(m)}
+      />
+
+      <ToastFeed toasts={toasts} />
+
+      {modal === 'shop' && (
+        <ShopModal
+          stats={stats}
+          onClose={() => setModal(null)}
+          onBuyOrEquipVessel={(id: VesselId) => sceneRef.current?.buyOrEquipVessel(id)}
+          onBuyUpgrade={(id: UpgradeId) => sceneRef.current?.buyUpgrade(id)}
+          onBuyDrone={() => sceneRef.current?.buyDrone()}
+          onBuyDroneUpgrade={(id: DroneUpgradeId) => sceneRef.current?.buyDroneUpgrade(id)}
+        />
+      )}
+
+      {modal === 'journal' && (
+        <JournalModal
+          stats={stats}
+          onClose={() => setModal(null)}
+          onBuySkill={(id: string) => sceneRef.current?.buySkill(id)}
+          onRespecSkills={() => sceneRef.current?.respecSkills()}
+        />
+      )}
+    </main>
+  );
+}
+
+export default App;
