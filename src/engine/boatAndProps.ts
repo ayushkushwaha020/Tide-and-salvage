@@ -622,20 +622,23 @@ export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps
   scene.add(coralMesh);
   created.push(coralMesh);
 
-  // 4. Swimming Reef Fish Schools (sculpted multi-part fish + GPU tail-wag shader, schooling around central hub & coral reefs)
+  // 4. Swimming Reef Fish Schools (streamlined body + tail/dorsal/pectoral fins + GPU tail-wag shader)
   const maxFish = 96;
-  const bodyGeo = new THREE.BoxGeometry(0.18, 0.22, 0.42);
-  const headGeo = new THREE.BoxGeometry(0.15, 0.17, 0.14);
-  headGeo.translate(0, 0, -0.24);
-  const tailGeo = new THREE.BoxGeometry(0.05, 0.24, 0.2);
-  tailGeo.translate(0, 0, 0.28);
-  const dorsalGeo = new THREE.BoxGeometry(0.04, 0.11, 0.22);
-  dorsalGeo.translate(0, 0.14, 0.02);
-  const fishGeo = mergeGeometries([bodyGeo, headGeo, tailGeo, dorsalGeo])!;
+  const bodyGeo = new THREE.SphereGeometry(0.15, 8, 6);
+  bodyGeo.scale(0.8, 1.15, 2.2);
+  const tailGeo = new THREE.ConeGeometry(0.16, 0.26, 3);
+  tailGeo.rotateX(-Math.PI / 2);
+  tailGeo.scale(0.35, 1.1, 1.0);
+  tailGeo.translate(0, 0, 0.38);
+  const dorsalGeo = new THREE.BoxGeometry(0.035, 0.13, 0.24);
+  dorsalGeo.translate(0, 0.17, 0.02);
+  const pecGeo = new THREE.BoxGeometry(0.36, 0.03, 0.12);
+  pecGeo.translate(0, -0.02, -0.04);
+  const fishGeo = mergeGeometries([bodyGeo, tailGeo, dorsalGeo, pecGeo])!;
   bodyGeo.dispose();
-  headGeo.dispose();
   tailGeo.dispose();
   dorsalGeo.dispose();
+  pecGeo.dispose();
 
   const fishMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
   fishMat.customProgramCacheKey = () => 'fish-swim-wag-v1';

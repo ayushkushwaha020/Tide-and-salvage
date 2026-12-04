@@ -14,7 +14,7 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `8`
+- **Total Commits:** `9`
 - **Recorded History:**
   1. `6338d60` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Tide & Salvage 3D ocean skimmer game` (`31` files, `8,039` insertions)
   2. `57f45dc` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: polish Tide & Salvage with caustics, coral bloom, combo, dock LED board, radar, and Vitest suite` (`11` files, `670` insertions)
@@ -23,7 +23,8 @@
   5. `29cef71` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: add npm start script for Render Web Service`
   6. `37e76f1` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: fix orphaned debris clearing, upgrade ocean/island graphics, and add 1/2/3 POV + labeled HUD buttons`
   7. `af81d85` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: address Council of Critiques audit across controls, gameplay, WebGL perf, UI, and deploy`
-  8. `HEAD` (`feat: add Minecraft oak boat, sculpted hub fish, ocean shader, and [B]/[J]/[M] HUD labels`) | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Rebuilt all 5 vessels including a Minecraft-style oak plank rowboat with animated oars, cleared debris from the central hub (`DOCK_CLEAR_RADIUS = 9.0`), replaced hub clutter with multi-part GPU tail-wagging fish, added a Minecraft-shader-inspired ocean + sun disc + blocky clouds, and placed `[B]`/`[J]`/`[M]`/`[Esc]`/`[V]` keycap badges below HUD buttons
+  8. `f25355b` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: add Minecraft oak boat, sculpted hub fish, ocean shader, and [B]/[J]/[M] HUD labels`
+  9. `HEAD` (`fix: refine fish silhouette with streamlined body and pectoral/tail fins`) | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Replaced box fish body with streamlined ellipsoid + flared tail fin + dorsal/pectoral fins so fish are unmistakably distinct from floating debris
 
 ---
 
