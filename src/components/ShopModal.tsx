@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   DRONE_PURCHASE_COST,
   DRONE_UPGRADES,
@@ -6,6 +6,7 @@ import {
   UPGRADES,
   VESSELS,
 } from '../data/gameData';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import { DroneUpgradeId, GameStatsSnapshot, UpgradeId, VesselId } from '../types/game';
 import { Anchor, Bot, Check, Lock, Ship, Wrench, X } from 'lucide-react';
 
@@ -26,8 +27,13 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   onBuyDrone,
   onBuyDroneUpgrade,
 }) => {
+  const modalRef = useRef<HTMLDivElement>(null);
+  useModalFocusTrap(modalRef, true);
+
   return (
     <div
+      ref={modalRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="marina-shop-title"
@@ -142,7 +148,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                       type="button"
                       onClick={() => onBuyOrEquipVessel(v.id)}
                       disabled={!owned && !canAfford}
-                      className={`shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+                      className={`min-h-[44px] shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                         equipped
                           ? 'border border-cyan-400/40 bg-cyan-500/20 text-cyan-300 cursor-default'
                           : owned
@@ -204,7 +210,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                         type="button"
                         onClick={() => onBuyUpgrade(up.id)}
                         disabled={!canAfford}
-                        className={`shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+                        className={`min-h-[44px] shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                           isMax
                             ? 'border border-amber-500/30 bg-slate-800 text-amber-400 cursor-default'
                             : canAfford
@@ -245,7 +251,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                     type="button"
                     onClick={onBuyDrone}
                     disabled={stats.hasDrone || stats.cash < DRONE_PURCHASE_COST}
-                    className={`shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+                    className={`min-h-[44px] shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                       stats.hasDrone
                         ? 'border border-emerald-400/40 bg-emerald-500/20 text-emerald-300 cursor-default'
                         : stats.cash >= DRONE_PURCHASE_COST
@@ -285,7 +291,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                         type="button"
                         onClick={() => onBuyDroneUpgrade(up.id)}
                         disabled={!canAfford}
-                        className={`shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+                        className={`min-h-[44px] shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                           isMax
                             ? 'border border-amber-500/30 bg-slate-800 text-amber-400 cursor-default'
                             : canAfford

@@ -10,6 +10,7 @@ export class SkimmerDrone {
   public tripsInCycle = 0;
   public cyclesCompleted = 0;
   private carriedInCycleKg = 0;
+  private bonusDwell = 0;
 
   private cargoMesh!: THREE.Mesh;
   private beaconMesh!: THREE.Mesh;
@@ -58,6 +59,7 @@ export class SkimmerDrone {
     this.tripsInCycle = 0;
     this.cyclesCompleted = 0;
     this.carriedInCycleKg = 0;
+    this.bonusDwell = 0;
     this.pos.copy(this.dockTarget);
     this.root.position.copy(this.pos);
     this.root.visible = false;
@@ -169,6 +171,7 @@ export class SkimmerDrone {
       opts.onDeliverToDock(delivered);
 
       if (this.tripsInCycle >= 2) {
+        this.bonusDwell = 0.45;
         this.state = 'returning_bonus';
       } else if (opts.holdKg >= 0.3) {
         this.state = 'to_boat';
@@ -178,6 +181,10 @@ export class SkimmerDrone {
         this.state = 'idle';
       }
     } else if (this.state === 'returning_bonus') {
+      if (this.bonusDwell > 0) {
+        this.bonusDwell = Math.max(0, this.bonusDwell - dt);
+        return;
+      }
       const hadCargo = this.carriedInCycleKg >= 0.2;
       this.tripsInCycle = 0;
       this.carriedInCycleKg = 0;

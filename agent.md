@@ -14,7 +14,7 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `10`
+- **Total Commits:** `11`
 - **Recorded History:**
   1. `6338d60` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Tide & Salvage 3D ocean skimmer game` (`31` files, `8,039` insertions)
   2. `57f45dc` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: polish Tide & Salvage with caustics, coral bloom, combo, dock LED board, radar, and Vitest suite` (`11` files, `670` insertions)
@@ -25,7 +25,8 @@
   7. `af81d85` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: address Council of Critiques audit across controls, gameplay, WebGL perf, UI, and deploy`
   8. `f25355b` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: add Minecraft oak boat, sculpted hub fish, ocean shader, and [B]/[J]/[M] HUD labels`
   9. `3dfbd59` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: refine fish silhouette with streamlined body and pectoral/tail fins`
-  10. `HEAD` (`fix: auto-clear all debris in completed zones on load and zone unlock`) | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Added `clearZone()` & `clearCompletedZonesUpTo()` so zero straggler bags/debris remain in any cleared zone, leaving only un-cleared debris for the active/next zone
+  10. `ff670f2` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: auto-clear all debris in completed zones on load and zone unlock`
+  11. `HEAD` (`fix: resolve full Council of Critiques audit across WebGL, gameplay, UI/a11y, and tests`) | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Fixed motorized bow-cone orientation, `skiff` orphaned materials & oar dip, world-space Fresnel/sun sparkles & pre-tonemapping ocean shader, seamless water/bump textures, camera-centered sky dome, pre-allocated particle pool, post-reload `checkZoneCompletion()`, outer-zone `relocateDebris` clamp, `getLocalDebrisAt` zero-filter, scaling zone unlock cost, ocean-wide `reef_sanctuary`, spread relics, `SkimmerDrone` eco-bounty dwell, modal focus-trap + 44px buttons + tab ARIA + reactive touch detection, Toast/Pause/Radar overlap fixes, HSTS header, and `11/11` Vitest suite
 
 ---
 

@@ -54,34 +54,6 @@ export class SalvageBoatRig {
     this.portOar = null;
     this.starOar = null;
 
-    const def = VESSEL_MAP[vesselId];
-    const hullMat = new THREE.MeshPhongMaterial({
-      color: def.color,
-      shininess: 48,
-      specular: 0x334155,
-    });
-    const deckMat = new THREE.MeshLambertMaterial({ color: 0xf1f5f9 });
-    const trimMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
-    const steelMat = new THREE.MeshPhongMaterial({
-      color: 0x64748b,
-      shininess: 65,
-      specular: 0x94a3b8,
-    });
-    const glassMat = new THREE.MeshPhongMaterial({
-      color: 0x0ea5e9,
-      shininess: 120,
-      specular: 0xe0f2fe,
-    });
-    const solarMat = new THREE.MeshPhongMaterial({
-      color: 0x1e3a8a,
-      shininess: 100,
-      specular: 0x93c5fd,
-    });
-    const accentMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
-    const portLightMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-    const starLightMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
-    const buoyRingMat = new THREE.MeshLambertMaterial({ color: 0xf97316 });
-
     if (vesselId === 'skiff') {
       // Authentic Minecraft-inspired Oak Rowboat with planked hull, gunwales, benches & animated oars
       if (!this.mcPlankTex) {
@@ -138,11 +110,17 @@ export class SalvageBoatRig {
         this.hullGroup.add(bench);
       }
 
-      // Bow iron-framed skimmer net
-      const netBar = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.09, 0.12), ironMat);
-      netBar.position.set(0, 0.2, -1.66);
-      this.hullGroup.add(netBar);
-      this.intakeRotor = netBar;
+      // Fixed bow iron-framed skimmer net bar + small spinning roller below it
+      const netFrame = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.08, 0.12), ironMat);
+      netFrame.position.set(0, 0.26, -1.66);
+      const bowRoller = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06, 0.06, 1.24, 8),
+        darkOakMat,
+      );
+      bowRoller.rotation.z = Math.PI / 2;
+      bowRoller.position.set(0, 0.14, -1.68);
+      this.hullGroup.add(netFrame, bowRoller);
+      this.intakeRotor = bowRoller;
 
       // Twin animated Minecraft wooden oars (pivoting from gunwale oarlocks)
       const buildOar = (side: -1 | 1) => {
@@ -172,6 +150,24 @@ export class SalvageBoatRig {
       return;
     }
 
+    const def = VESSEL_MAP[vesselId];
+    const hullMat = new THREE.MeshPhongMaterial({
+      color: def.color,
+      shininess: 48,
+      specular: 0x334155,
+    });
+    const deckMat = new THREE.MeshLambertMaterial({ color: 0xf1f5f9 });
+    const trimMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
+    const glassMat = new THREE.MeshPhongMaterial({
+      color: 0x0ea5e9,
+      shininess: 120,
+      specular: 0xe0f2fe,
+    });
+    const accentMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+    const portLightMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    const starLightMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+    const buoyRingMat = new THREE.MeshLambertMaterial({ color: 0xf97316 });
+
     const isCatamaran = vesselId === 'catamaran' || vesselId === 'guardian';
     const scale =
       vesselId === 'catamaran'
@@ -183,18 +179,24 @@ export class SalvageBoatRig {
             : 1.48;
 
     if (isCatamaran) {
-      // Twin chamfered pontoons + cross-beams + rub-rails
+      const steelMat = new THREE.MeshPhongMaterial({
+        color: 0x64748b,
+        shininess: 65,
+        specular: 0x94a3b8,
+      });
+      // Twin chamfered pontoons + cross-beams + rub-rails + forward-pointing (-Z) bows
       const pontoonGeo = new THREE.BoxGeometry(0.44 * scale, 0.36, 2.85 * scale);
+      const noseGeo = new THREE.ConeGeometry(0.24 * scale, 0.56 * scale, 4);
+      noseGeo.rotateY(Math.PI / 4);
+      noseGeo.rotateX(-Math.PI / 2);
       for (const px of [-0.66 * scale, 0.66 * scale]) {
         const p = new THREE.Mesh(pontoonGeo, hullMat);
         p.position.set(px, 0.15, 0);
         p.castShadow = true;
         this.hullGroup.add(p);
 
-        const nose = new THREE.Mesh(new THREE.ConeGeometry(0.24 * scale, 0.56 * scale, 4), hullMat);
-        nose.rotation.x = Math.PI / 2;
-        nose.rotation.y = Math.PI / 4;
-        nose.position.set(px, 0.18, -1.62 * scale);
+        const nose = new THREE.Mesh(noseGeo, hullMat);
+        nose.position.set(px, 0.18, -1.68 * scale);
         this.hullGroup.add(nose);
 
         const rub = new THREE.Mesh(new THREE.BoxGeometry(0.48 * scale, 0.07, 2.75 * scale), trimMat);
@@ -218,7 +220,7 @@ export class SalvageBoatRig {
         this.hullGroup.add(rail);
       }
     } else {
-      // Deep-V Steel Hull with raised forecastle & black rub-rail
+      // Deep-V Steel Hull with raised forecastle, black rub-rail & forward-pointing (-Z) bow
       const hull = new THREE.Mesh(
         new THREE.BoxGeometry(1.42 * scale, 0.48, 2.6 * scale),
         hullMat,
@@ -234,11 +236,12 @@ export class SalvageBoatRig {
       rubRail.position.set(0, 0.42, 0);
       this.hullGroup.add(rubRail);
 
-      const bow = new THREE.Mesh(new THREE.ConeGeometry(0.8 * scale, 1.05 * scale, 4), hullMat);
-      bow.rotation.x = Math.PI / 2;
-      bow.rotation.y = Math.PI / 4;
-      bow.scale.set(1.12, 1, 0.48);
-      bow.position.set(0, 0.23, -1.65 * scale);
+      const bowGeo = new THREE.ConeGeometry(0.8 * scale, 1.05 * scale, 4);
+      bowGeo.rotateY(Math.PI / 4);
+      bowGeo.rotateX(-Math.PI / 2);
+      const bow = new THREE.Mesh(bowGeo, hullMat);
+      bow.scale.set(1.2, 0.44, 1.0);
+      bow.position.set(0, 0.23, -1.78 * scale);
       bow.castShadow = true;
       this.hullGroup.add(bow);
 
@@ -280,6 +283,11 @@ export class SalvageBoatRig {
 
     // Tier-specific maritime hardware
     if (vesselId === 'catamaran') {
+      const solarMat = new THREE.MeshPhongMaterial({
+        color: 0x1e3a8a,
+        shininess: 100,
+        specular: 0x93c5fd,
+      });
       const solarWing = new THREE.Mesh(new THREE.BoxGeometry(1.18 * scale, 0.06, 0.86 * scale), solarMat);
       solarWing.position.set(0, 1.18, 0.52 * scale);
       solarWing.rotation.x = 0.15;
@@ -287,7 +295,12 @@ export class SalvageBoatRig {
     }
 
     if (vesselId === 'trawler' || vesselId === 'guardian') {
-      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 1.15, 8), steelMat);
+      const mastMat = new THREE.MeshPhongMaterial({
+        color: 0x64748b,
+        shininess: 65,
+        specular: 0x94a3b8,
+      });
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 1.15, 8), mastMat);
       mast.position.set(0, 1.5, 0.52 * scale);
       const radarBar = new THREE.Mesh(new THREE.BoxGeometry(0.55 * scale, 0.07, 0.1), accentMat);
       radarBar.position.set(0, 1.92, 0.52 * scale);
@@ -311,6 +324,11 @@ export class SalvageBoatRig {
 
     if (vesselId === 'guardian') {
       // Stern drone helipad + dual solar wing arrays
+      const solarMat = new THREE.MeshPhongMaterial({
+        color: 0x1e3a8a,
+        shininess: 100,
+        specular: 0x93c5fd,
+      });
       const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.06, 12), trimMat);
       pad.position.set(0, 0.48, 1.05 * scale);
       const padRing = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.44, 16), starLightMat);
@@ -367,9 +385,14 @@ export class SalvageBoatRig {
     if (this.intakeRotor) this.intakeRotor.rotation.x += dt * (opts.isSkimming ? 14 : 2.5);
     if (this.sternProp) this.sternProp.rotation.z += dt * (opts.speedNorm > 0 ? 28 : 4);
     if (this.portOar && this.starOar) {
-      const stroke = opts.speedNorm > 0 ? Math.sin(elapsed * 8.5) * 0.45 : Math.sin(elapsed * 1.4) * 0.06;
-      this.portOar.rotation.y = stroke;
-      this.starOar.rotation.y = -stroke;
+      const speedPhase = opts.speedNorm > 0 ? elapsed * 8.5 : elapsed * 1.4;
+      const amp = opts.speedNorm > 0 ? 0.45 : 0.06;
+      const sweep = Math.sin(speedPhase) * amp;
+      const dip = opts.speedNorm > 0 ? Math.cos(speedPhase) * 0.22 : 0;
+      this.portOar.rotation.y = sweep;
+      this.portOar.rotation.z = dip;
+      this.starOar.rotation.y = -sweep;
+      this.starOar.rotation.z = -dip;
     }
 
     if (opts.holdRatio > 0.02) {
@@ -400,6 +423,10 @@ export class SalvageBoatRig {
     mats.forEach((m) => m.dispose());
   }
 
+  public restoreTextures() {
+    if (this.mcPlankTex) this.mcPlankTex.needsUpdate = true;
+  }
+
   public dispose() {
     this.disposeGroup(this.root);
     this.mcPlankTex?.dispose();
@@ -418,6 +445,7 @@ export interface OceanEnvironmentProps {
   coralMesh: THREE.InstancedMesh;
   coralCoords: { x: number; z: number; scale: number }[];
   dockBoard: DockDisplayBoard;
+  restoreTextures: () => void;
   dispose: () => void;
 }
 
@@ -605,18 +633,20 @@ export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps
   const coralColors = [0xf472b6, 0xfb7185, 0xc084fc, 0x2dd4bf, 0xfbbf24];
   for (let i = 0; i < coralCount; i++) {
     const a = i * 2.39996 + 0.4;
-    const r = 9 + (i / coralCount) * 145;
-    coralCoords.push({
-      x: Math.cos(a) * r,
-      z: Math.sin(a) * r,
-      scale: 0.7 + (i % 5) * 0.25,
-    });
+    const r = 9.5 + (i / coralCount) * 145;
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    const sc = 0.7 + (i % 5) * 0.25;
+    coralCoords.push({ x, z, scale: sc });
     cCol.setHex(coralColors[i % coralColors.length]);
     coralMesh.setColorAt(i, cCol);
-    dummy.scale.set(0, 0, 0);
+    dummy.position.set(x, -0.06, z);
+    dummy.rotation.set(0, i * 0.5, 0);
+    dummy.scale.set(sc, sc * 0.85, sc);
     dummy.updateMatrix();
     coralMesh.setMatrixAt(i, dummy.matrix);
   }
+  coralMesh.count = 0;
   coralMesh.instanceMatrix.needsUpdate = true;
   if (coralMesh.instanceColor) coralMesh.instanceColor.needsUpdate = true;
   scene.add(coralMesh);
@@ -716,6 +746,11 @@ export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps
   clouds.add(puffMesh);
   scene.add(clouds);
 
+  const restoreTextures = () => {
+    plankTex.needsUpdate = true;
+    dockBoard.texture.needsUpdate = true;
+  };
+
   const dispose = () => {
     const geos = new Set<THREE.BufferGeometry>();
     const mats = new Set<THREE.Material>();
@@ -748,6 +783,7 @@ export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps
     coralMesh,
     coralCoords,
     dockBoard,
+    restoreTextures,
     dispose,
   };
 }

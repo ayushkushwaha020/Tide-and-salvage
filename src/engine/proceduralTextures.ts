@@ -14,25 +14,31 @@ export function createOceanWaterTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#d8f3f8';
   ctx.fillRect(0, 0, size, size);
 
-  // Seamless caustic & wave-crest highlights
+  // Seamless wrapped caustic & wave-crest highlights
   for (let i = 0; i < 120; i++) {
     const x = Math.random() * size;
     const y = Math.random() * size;
     const r = 10 + Math.random() * 26;
-    const g = ctx.createRadialGradient(x, y, 1, x, y, r);
-    g.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
-    g.addColorStop(0.55, 'rgba(186, 230, 253, 0.14)');
-    g.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
+    for (let ox = -size; ox <= size; ox += size) {
+      if (x + ox + r < 0 || x + ox - r > size) continue;
+      for (let oy = -size; oy <= size; oy += size) {
+        if (y + oy + r < 0 || y + oy - r > size) continue;
+        const g = ctx.createRadialGradient(x + ox, y + oy, 1, x + ox, y + oy, r);
+        g.addColorStop(0, 'rgba(255, 255, 255, 0.34)');
+        g.addColorStop(0.55, 'rgba(186, 230, 253, 0.14)');
+        g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(36, 36);
+  tex.repeat.set(40, 40);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -48,25 +54,33 @@ export function createOceanWaveBumpTexture(): THREE.CanvasTexture {
     const y = Math.random() * size;
     const rx = 14 + Math.random() * 28;
     const ry = 6 + Math.random() * 14;
-    const g = ctx.createRadialGradient(x, y, 1, x, y, rx);
+    const rot = Math.random() * Math.PI;
     const bright = Math.random() > 0.45;
-    g.addColorStop(0, bright ? 'rgba(235,235,235,0.35)' : 'rgba(35,35,35,0.35)');
-    g.addColorStop(1, 'rgba(128,128,128,0)');
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(Math.random() * Math.PI);
-    ctx.scale(1, ry / rx);
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(0, 0, rx, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    const c0 = bright ? 'rgba(235,235,235,0.35)' : 'rgba(35,35,35,0.35)';
+    for (let ox = -size; ox <= size; ox += size) {
+      if (x + ox + rx < 0 || x + ox - rx > size) continue;
+      for (let oy = -size; oy <= size; oy += size) {
+        if (y + oy + rx < 0 || y + oy - rx > size) continue;
+        const g = ctx.createRadialGradient(0, 0, 1, 0, 0, rx);
+        g.addColorStop(0, c0);
+        g.addColorStop(1, 'rgba(128,128,128,0)');
+        ctx.save();
+        ctx.translate(x + ox, y + oy);
+        ctx.rotate(rot);
+        ctx.scale(1, ry / rx);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, rx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
   }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(42, 42);
+  tex.repeat.set(46, 46);
   return tex;
 }
 
@@ -138,7 +152,10 @@ export class DockDisplayBoard {
   public readonly texture: THREE.CanvasTexture;
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
-  private lastKey = '';
+  private lastHoldTenths = -1;
+  private lastPriceCents = -1;
+  private lastZonePct = -1;
+  private lastFishCount = -1;
 
   constructor() {
     [this.canvas, this.ctx] = makeCanvas(512, 256);
@@ -146,13 +163,25 @@ export class DockDisplayBoard {
     this.texture.colorSpace = THREE.SRGBColorSpace;
     this.texture.generateMipmaps = false;
     this.texture.minFilter = THREE.LinearFilter;
-    this.update(0, 1.2, 0, 4);
+    this.update(0, 1.2, 0, 18);
   }
 
   public update(holdKg: number, pricePerKg: number, zonePct: number, fishCount: number) {
-    const key = `${holdKg.toFixed(1)}_${pricePerKg.toFixed(2)}_${zonePct.toFixed(0)}_${fishCount}`;
-    if (key === this.lastKey) return;
-    this.lastKey = key;
+    const holdTenths = Math.round(holdKg * 10);
+    const priceCents = Math.round(pricePerKg * 100);
+    const pctInt = Math.round(zonePct);
+    if (
+      holdTenths === this.lastHoldTenths &&
+      priceCents === this.lastPriceCents &&
+      pctInt === this.lastZonePct &&
+      fishCount === this.lastFishCount
+    ) {
+      return;
+    }
+    this.lastHoldTenths = holdTenths;
+    this.lastPriceCents = priceCents;
+    this.lastZonePct = pctInt;
+    this.lastFishCount = fishCount;
 
     const { ctx, canvas } = this;
     ctx.fillStyle = '#06141e';

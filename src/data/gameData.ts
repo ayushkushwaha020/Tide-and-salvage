@@ -10,9 +10,15 @@ import {
   VesselId,
 } from '../types/game';
 
+export const SAVE_KEY = 'tide_and_salvage_v1';
 export const TOTAL_ZONES = 15;
 export const ZONE_UNLOCK_COST = 200;
 export const DRONE_PURCHASE_COST = 160;
+
+export function getZoneUnlockCost(currentZone: number): number {
+  const z = Math.max(1, Math.min(TOTAL_ZONES, Math.floor(currentZone)));
+  return Math.round((ZONE_UNLOCK_COST * Math.pow(1.45, z - 1)) / 25) * 25;
+}
 
 export const VESSELS: VesselDef[] = [
   {

@@ -83,6 +83,7 @@ export function App() {
   const toastIdRef = useRef(1);
 
   const [stats, setStats] = useState<GameStatsSnapshot>(INITIAL_STATS);
+  const [liveTouchDevice, setLiveTouchDevice] = useState<boolean>(INITIAL_STATS.isTouchDevice);
   const [modal, setModal] = useState<'shop' | 'journal' | null>(null);
   const [muted, setMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -136,6 +137,22 @@ export function App() {
       );
       return undefined;
     }
+  }, []);
+
+  useEffect(() => {
+    const checkTouch = () => {
+      const next =
+        window.matchMedia?.('(pointer: coarse)').matches ||
+        ('ontouchstart' in window && window.innerWidth < 1024);
+      setLiveTouchDevice(Boolean(next));
+    };
+    window.addEventListener('resize', checkTouch);
+    const mq = window.matchMedia?.('(pointer: coarse)');
+    mq?.addEventListener?.('change', checkTouch);
+    return () => {
+      window.removeEventListener('resize', checkTouch);
+      mq?.removeEventListener?.('change', checkTouch);
+    };
   }, []);
 
   useEffect(() => {
@@ -243,9 +260,9 @@ export function App() {
         </div>
       )}
 
-      {stats.isTouchDevice && stats.isPlaying && modal === null && (
+      {liveTouchDevice && stats.isPlaying && modal === null && (
         <MobileControls
-          stats={stats}
+          stats={{ ...stats, isTouchDevice: liveTouchDevice }}
           hudScale={hudScale}
           onTouchMove={handleTouchMove}
           onTouchLook={handleTouchLook}
@@ -255,13 +272,13 @@ export function App() {
       )}
 
       <HUD
-        stats={stats}
+        stats={{ ...stats, isTouchDevice: liveTouchDevice }}
         muted={muted}
         isFullscreen={isFullscreen}
         fullscreenSupported={fullscreenSupported}
         hudScale={hudScale}
         modalOpen={modal !== null}
-        onEnterOcean={() => sceneRef.current?.requestPlay(stats.isTouchDevice)}
+        onEnterOcean={() => sceneRef.current?.requestPlay(liveTouchDevice)}
         onExitPlay={() => sceneRef.current?.exitPlay()}
         onOpenShop={() => {
           sceneRef.current?.exitPlay();
@@ -288,7 +305,7 @@ export function App() {
 
       {modal === 'shop' && (
         <ShopModal
-          stats={stats}
+          stats={{ ...stats, isTouchDevice: liveTouchDevice }}
           onClose={() => setModal(null)}
           onBuyOrEquipVessel={(id: VesselId) => sceneRef.current?.buyOrEquipVessel(id)}
           onBuyUpgrade={(id: UpgradeId) => sceneRef.current?.buyUpgrade(id)}
@@ -299,7 +316,7 @@ export function App() {
 
       {modal === 'journal' && (
         <JournalModal
-          stats={stats}
+          stats={{ ...stats, isTouchDevice: liveTouchDevice }}
           onClose={() => setModal(null)}
           onBuySkill={(id: string) => sceneRef.current?.buySkill(id)}
           onRespecSkills={() => sceneRef.current?.respecSkills()}

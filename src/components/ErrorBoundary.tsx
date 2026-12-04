@@ -1,4 +1,5 @@
 import React from 'react';
+import { SAVE_KEY } from '../data/gameData';
 
 interface State {
   hasError: boolean;
@@ -21,7 +22,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
 
   private handleReset = () => {
     try {
-      localStorage.removeItem('tide_and_salvage_v1');
+      localStorage.removeItem(SAVE_KEY);
     } catch {
       // ignore
     }

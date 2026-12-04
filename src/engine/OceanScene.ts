@@ -4,12 +4,13 @@ import {
   DRONE_PURCHASE_COST,
   DRONE_UPGRADE_MAP,
   getUpgradeCost,
+  getZoneUnlockCost,
+  SAVE_KEY,
   SKILL_MAP,
   TOTAL_ZONES,
   UPGRADE_MAP,
   VESSEL_MAP,
   xpNeededForLevel,
-  ZONE_UNLOCK_COST,
 } from '../data/gameData';
 import {
   DroneUpgradeId,
@@ -79,8 +80,6 @@ interface RenderedZoneSlot {
   drumMesh: THREE.InstancedMesh;
   crateMesh: THREE.InstancedMesh;
 }
-
-const SAVE_KEY = 'tide_and_salvage_v1';
 
 function disposeObjectTree(root: THREE.Object3D) {
   const geos = new Set<THREE.BufferGeometry>();
@@ -174,11 +173,34 @@ export class OceanScene {
   private isSkimmingNow = false;
   private currentTurnRate = 0;
 
-  // Particles
+  // Particles (pre-allocated compact pool)
   private particles: SplashParticle[] = [];
-  private particlesWasActive = false;
+  private particleCount = 0;
   private particleMesh!: THREE.InstancedMesh;
   private readonly MAX_PARTICLES = 180;
+  private hasInteracted = false;
+
+  // Pre-allocated update option bags
+  private readonly _boatUpdateOpts = {
+    speedNorm: 0,
+    turnRate: 0,
+    holdRatio: 0,
+    skimRadius: 1.9,
+    isSkimming: false,
+    overdrive: false,
+    firstPerson: false,
+  };
+  private readonly _droneUpdateOpts = {
+    enabled: false,
+    speed: 6.5,
+    perTripCapacity: 3,
+    boatX: 0,
+    boatZ: 0,
+    holdKg: 0,
+    onPickupFromHold: (req: number) => this.droneOnPickup(req),
+    onDeliverToDock: (kg: number) => this.droneOnDeliver(kg),
+    onCycleBonus: () => this.droneOnBonus(),
+  };
 
   // Economy & Progression
   private cash = 0;
@@ -335,7 +357,7 @@ export class OceanScene {
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.FogExp2(0x7dd3fc, 0.0038);
 
-    this.camera = new THREE.PerspectiveCamera(64, w / h, 0.2, 420);
+    this.camera = new THREE.PerspectiveCamera(64, w / h, 0.2, 560);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
 
@@ -355,6 +377,7 @@ export class OceanScene {
     this.scene.add(this.buoyGroup);
 
     this.bindEvents();
+    this.checkZoneCompletion();
     this.emitStats();
     this.animate();
   }
@@ -484,6 +507,7 @@ export class OceanScene {
   }
 
   public saveGame() {
+    this.hasInteracted = true;
     try {
       const zoneMass: Record<number, number[]> = {};
       for (const [z, data] of this.field.zones.entries()) {
@@ -570,8 +594,11 @@ export class OceanScene {
     this.touchMoveX = 0;
     this.touchMoveY = 0;
     this.touchBoost = false;
-    this.particles.length = 0;
-    this.particlesWasActive = true;
+    this.isSkimmingNow = false;
+    this.dragOrbitActive = false;
+    this.hasInteracted = true;
+    this.particleCount = 0;
+    if (this.particleMesh) this.particleMesh.count = 0;
 
     this.field = new OceanDebrisField();
     this.relics = generateRelics([], [], this.field);
@@ -613,7 +640,7 @@ export class OceanScene {
 
   private buildSkyLightsAndOcean() {
     const sunDir = new THREE.Vector3(55, 48, 42).normalize();
-    const skyGeo = new THREE.SphereGeometry(340, 28, 16);
+    const skyGeo = new THREE.SphereGeometry(360, 28, 16);
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
@@ -664,7 +691,7 @@ export class OceanScene {
     this.scene.add(sun.target);
     this.sunLight = sun;
 
-    const oceanGeo = new THREE.PlaneGeometry(700, 700, 1, 1);
+    const oceanGeo = new THREE.PlaneGeometry(900, 900, 1, 1);
     oceanGeo.rotateX(-Math.PI / 2);
     this.oceanTex = createOceanWaterTexture();
     if (this.isLowPowerMobile) {
@@ -684,9 +711,9 @@ export class OceanScene {
       });
     }
 
-    // Minecraft-shader-inspired water surface: animated caustics, sun sparkles, Fresnel sky tint & dock foam ring
+    // Minecraft-shader-inspired water surface: world-space Fresnel, sun-glint sparkles, caustics & dock foam ring
     this.oceanMat.customProgramCacheKey = () =>
-      this.isLowPowerMobile ? 'mc-ocean-shader-mob-v1' : 'mc-ocean-shader-hq-v1';
+      this.isLowPowerMobile ? 'mc-ocean-shader-mob-v2' : 'mc-ocean-shader-hq-v2';
     this.oceanMat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.bobUniforms.uTime;
       shader.uniforms.uSunDir = { value: sunDir };
@@ -710,20 +737,24 @@ export class OceanScene {
           varying vec3 vOceanWorldPos;`,
         )
         .replace(
-          '#include <dithering_fragment>',
+          '#include <tonemapping_fragment>',
           `vec2 wXZ = vOceanWorldPos.xz;
           float w1 = sin(wXZ.x * 0.55 + uTime * 1.6) * cos(wXZ.y * 0.55 - uTime * 1.3);
           float w2 = sin((wXZ.x + wXZ.y) * 0.9 - uTime * 2.1);
           float caustic = smoothstep(0.35, 0.95, 0.5 + 0.28 * w1 + 0.22 * w2);
-          vec3 viewDir = normalize(vViewPosition);
-          float fresnel = pow(1.0 - clamp(viewDir.y, 0.0, 1.0), 3.0);
-          vec3 skyTint = vec3(0.56, 0.85, 0.98);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, skyTint, fresnel * 0.34);
-          gl_FragColor.rgb += vec3(0.22, 0.42, 0.48) * caustic * 0.28;
+          vec3 viewDirW = normalize(cameraPosition - vOceanWorldPos);
+          float fresnel = pow(1.0 - clamp(viewDirW.y, 0.0, 1.0), 3.0);
+          vec3 skyTint = vec3(0.34, 0.68, 0.94);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, skyTint, fresnel * 0.36);
+          gl_FragColor.rgb += vec3(0.08, 0.22, 0.28) * caustic * 0.32;
+          vec3 waveN = normalize(vec3(w1 * 0.14, 1.0, w2 * 0.14));
+          vec3 halfV = normalize(uSunDir + viewDirW);
+          float sunGlint = pow(max(dot(waveN, halfV), 0.0), 48.0) * (0.45 + 0.55 * caustic);
+          gl_FragColor.rgb += vec3(1.0, 0.94, 0.78) * sunGlint * 0.42;
           float dockDist = length(wXZ);
           float foamRing = smoothstep(0.65, 0.0, abs(dockDist - 4.9 + sin(atan(wXZ.y, wXZ.x) * 8.0 + uTime * 2.0) * 0.16));
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.88, 0.97, 1.0), foamRing * 0.42);
-          #include <dithering_fragment>`,
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.75, 0.92, 1.0), foamRing * 0.38);
+          #include <tonemapping_fragment>`,
         );
     };
     this.oceanMesh = new THREE.Mesh(oceanGeo, this.oceanMat);
@@ -929,12 +960,26 @@ export class OceanScene {
     this.particleMesh.frustumCulled = false;
     this.particleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this._pColor.setHex(0xffffff);
-    this.particleMesh.setColorAt(0, this._pColor);
+    this.particles = [];
     for (let i = 0; i < this.MAX_PARTICLES; i++) {
+      this.particles.push({
+        x: 0,
+        y: 0,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        life: 0,
+        maxLife: 1,
+        colorHex: 0xffffff,
+      });
       this.dummy.scale.set(0, 0, 0);
       this.dummy.updateMatrix();
       this.particleMesh.setMatrixAt(i, this.dummy.matrix);
+      this.particleMesh.setColorAt(i, this._pColor);
     }
+    this.particleCount = 0;
+    this.particleMesh.count = 0;
     this.particleMesh.instanceMatrix.needsUpdate = true;
     this.scene.add(this.particleMesh);
   }
@@ -987,7 +1032,7 @@ export class OceanScene {
   private checkZoneCompletion() {
     if (this.currentZone >= TOTAL_ZONES) {
       if (!this.allZonesCleared && this.field.snapTinyRemainderIfComplete(this.currentZone)) {
-        this.clearCompletedZonesUpTo(TOTAL_ZONES);
+        this.clearCompletedZonesUpTo(TOTAL_ZONES - 1);
         const data = this.field.zones.get(this.currentZone);
         const slot = this.renderedZones.get(this.currentZone);
         if (data && slot) this.updateAllDebrisForZone(data, slot);
@@ -1007,7 +1052,7 @@ export class OceanScene {
 
     if (!this.pendingZoneUnlock) {
       if (!this.field.snapTinyRemainderIfComplete(this.currentZone)) return;
-      this.clearCompletedZonesUpTo(this.currentZone);
+      this.clearCompletedZonesUpTo(this.currentZone - 1);
       const data = this.field.zones.get(this.currentZone);
       const slot = this.renderedZones.get(this.currentZone);
       if (data && slot) this.updateAllDebrisForZone(data, slot);
@@ -1016,8 +1061,9 @@ export class OceanScene {
       this.saveGame();
     }
 
-    if (this.pendingZoneUnlock && this.cash >= ZONE_UNLOCK_COST) {
-      this.cash -= ZONE_UNLOCK_COST;
+    const unlockCost = getZoneUnlockCost(this.currentZone);
+    if (this.pendingZoneUnlock && this.cash >= unlockCost) {
+      this.cash -= unlockCost;
       this.pendingZoneUnlock = false;
       this.clearCompletedZonesUpTo(this.currentZone);
       this.currentZone += 1;
@@ -1035,10 +1081,10 @@ export class OceanScene {
       return;
     }
 
-    // Softlock prevention if cash < $200 with zero salvage/income left
+    // Softlock prevention if cash < unlockCost with zero salvage/income left
     if (
       this.pendingZoneUnlock &&
-      this.cash < ZONE_UNLOCK_COST &&
+      this.cash < unlockCost &&
       this.holdKg <= 0.05 &&
       this.drone.carryKg < 0.05 &&
       (this.skills.reef_sanctuary || 0) < 1 &&
@@ -1088,6 +1134,7 @@ export class OceanScene {
 
   public requestPlay(preferTouch = false) {
     soundEngine.unlock();
+    this.hasInteracted = true;
     if (preferTouch || this.isTouchDevice || typeof this.renderer.domElement.requestPointerLock !== 'function') {
       this.touchPlayActive = true;
       this.emitStats();
@@ -1421,6 +1468,8 @@ export class OceanScene {
     this.contextLost = false;
     this.oceanTex.needsUpdate = true;
     if (this.oceanBumpTex) this.oceanBumpTex.needsUpdate = true;
+    this.boatRig.restoreTextures();
+    this.envProps.restoreTextures();
     this.onContextLostChange?.(false);
     this.onResize();
     this.emitStats();
@@ -1476,7 +1525,7 @@ export class OceanScene {
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
     this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
 
-    this.saveGame();
+    if (this.hasInteracted) this.saveGame();
     for (const slot of this.renderedZones.values()) {
       slot.plasticMesh.dispose();
       slot.drumMesh.dispose();
@@ -1541,15 +1590,15 @@ export class OceanScene {
     this.updateBoatMovement(dt);
     this.updateCamera(dt);
     this.updateShadowFrustum();
-    this.boatRig.update(dt, elapsed, {
-      speedNorm: this.isMovingNow ? (this.isBoostingNow ? 1.35 : 1.0) : 0,
-      turnRate: this.currentTurnRate,
-      holdRatio: this.holdKg / Math.max(0.1, this.getHoldCapacity()),
-      skimRadius: this.getEffectiveRadius(),
-      isSkimming: this.isSkimmingNow,
-      overdrive: this.overdriveActive > 0,
-      firstPerson: this.povMode === 'first',
-    });
+    const bOpts = this._boatUpdateOpts;
+    bOpts.speedNorm = this.isMovingNow ? (this.isBoostingNow ? 1.35 : 1.0) : 0;
+    bOpts.turnRate = this.currentTurnRate;
+    bOpts.holdRatio = this.holdKg / Math.max(0.1, this.getHoldCapacity());
+    bOpts.skimRadius = this.getEffectiveRadius();
+    bOpts.isSkimming = this.isSkimmingNow;
+    bOpts.overdrive = this.overdriveActive > 0;
+    bOpts.firstPerson = this.povMode === 'first';
+    this.boatRig.update(dt, elapsed, bOpts);
     this.updateEnvironment(dt, elapsed);
     this.updateParticles(dt);
 
@@ -1582,14 +1631,17 @@ export class OceanScene {
       }
     }
 
-    if ((this.skills.reef_sanctuary || 0) >= 1 && this.clearedPctCache > 1) {
-      this.sanctuaryAccum += dt;
-      if (this.sanctuaryAccum >= 1.0) {
-        const grant = (this.clearedPctCache / 100) * 16.0;
-        this.cash += grant;
-        this.totalEarned += grant;
-        this.sanctuaryAccum -= 1.0;
-        this.checkZoneCompletion();
+    if ((this.skills.reef_sanctuary || 0) >= 1) {
+      const oceanPct = this.field.getOceanClearedPct();
+      if (oceanPct > 0.5) {
+        this.sanctuaryAccum += dt;
+        if (this.sanctuaryAccum >= 1.0) {
+          const grant = (oceanPct / 100) * 32.0;
+          this.cash += grant;
+          this.totalEarned += grant;
+          this.sanctuaryAccum -= 1.0;
+          this.checkZoneCompletion();
+        }
       }
     }
   }
@@ -1663,10 +1715,12 @@ export class OceanScene {
   private updateCamera(dt: number) {
     const fwd = this._fwd.set(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
     if (this.povMode === 'first') {
-      this.camera.position.set(this.boatPos.x, 1.35, this.boatPos.z);
+      const bobY = Math.sin(this.bobUniforms.uTime.value * 2.4) * 0.035;
+      this.camera.position.set(this.boatPos.x, 1.35 + bobY, this.boatPos.z);
       this.camera.rotation.y = this.camYaw;
       this.camera.rotation.x = THREE.MathUtils.clamp(this.camPitch + 0.12, -0.5, 0.35);
       this.camPosSmooth.copy(this.camera.position);
+      this.skyMesh.position.set(this.camera.position.x, 0, this.camera.position.z);
       this.camera.updateMatrixWorld();
       return;
     }
@@ -1700,6 +1754,7 @@ export class OceanScene {
     this.camLookSmooth.lerp(desiredLook, alpha);
     this.camera.position.copy(this.camPosSmooth);
     this.camera.lookAt(this.camLookSmooth);
+    this.skyMesh.position.set(this.camera.position.x, 0, this.camera.position.z);
     this.camera.updateMatrixWorld();
   }
 
@@ -1767,13 +1822,14 @@ export class OceanScene {
         const data = this.field.zones.get(z);
         const slot = this.renderedZones.get(z);
         if (!data || !slot) continue;
+        const maxZoneR = getZoneBounds(z).outerRadius - 0.5;
         for (const idx of indices) {
-          // Vacuum suction pull: update spatialBuckets via relocateDebris so trash never gets orphaned,
-          // and keep central hub lagoon completely free of debris.
+          // Vacuum suction pull: update spatialBuckets via relocateDebris and stay inside zone bounds.
           if (data.mass[idx] > 0.001) {
             const nx = data.posX[idx] + (this.boatPos.x - data.posX[idx]) * Math.min(0.45, dt * 6);
             const nz = data.posZ[idx] + (this.boatPos.z - data.posZ[idx]) * Math.min(0.45, dt * 6);
-            if (Math.hypot(nx, nz) >= DOCK_CLEAR_RADIUS) {
+            const r = Math.hypot(nx, nz);
+            if (r >= DOCK_CLEAR_RADIUS && r <= maxZoneR) {
               this.field.relocateDebris(data, idx, nx, nz);
             }
           }
@@ -1793,19 +1849,14 @@ export class OceanScene {
   }
 
   private updateDrone(dt: number, elapsed: number) {
-    const spd = 6.5 * (1 + (this.droneUpgrades.droneSpeed || 0) * 0.25);
-    const cap = this.getHoldCapacity() * (0.5 + (this.droneUpgrades.droneHold || 0) * 0.05);
-    this.drone.update(dt, elapsed, {
-      enabled: this.hasDrone,
-      speed: spd,
-      perTripCapacity: cap,
-      boatX: this.boatPos.x,
-      boatZ: this.boatPos.z,
-      holdKg: this.holdKg,
-      onPickupFromHold: this.droneOnPickup,
-      onDeliverToDock: this.droneOnDeliver,
-      onCycleBonus: this.droneOnBonus,
-    });
+    const dOpts = this._droneUpdateOpts;
+    dOpts.enabled = this.hasDrone;
+    dOpts.speed = 6.5 * (1 + (this.droneUpgrades.droneSpeed || 0) * 0.25);
+    dOpts.perTripCapacity = this.getHoldCapacity() * (0.5 + (this.droneUpgrades.droneHold || 0) * 0.05);
+    dOpts.boatX = this.boatPos.x;
+    dOpts.boatZ = this.boatPos.z;
+    dOpts.holdKg = this.holdKg;
+    this.drone.update(dt, elapsed, dOpts);
   }
 
   private updateRelics(dt: number, elapsed: number) {
@@ -1901,40 +1952,26 @@ export class OceanScene {
     );
     if (activeCoral !== this.lastActiveCoral) {
       this.lastActiveCoral = activeCoral;
-      for (let i = 0; i < coralTotal; i++) {
-        if (i < activeCoral) {
-          const c = this.envProps.coralCoords[i];
-          this.dummy.position.set(c.x, -0.08, c.z);
-          this.dummy.rotation.set(0, i * 0.5, 0);
-          this.dummy.scale.set(c.scale, c.scale * 0.85, c.scale);
-        } else {
-          this.dummy.scale.set(0, 0, 0);
-        }
-        this.dummy.updateMatrix();
-        this.envProps.coralMesh.setMatrixAt(i, this.dummy.matrix);
-      }
-      this.envProps.coralMesh.instanceMatrix.needsUpdate = true;
+      this.envProps.coralMesh.count = activeCoral;
     }
 
-    // Animate visible reef fish school proportionally to cleaned percentage (partial instance update)
-    const updateFishCount = Math.max(activeFish, this.lastActiveFish);
-    for (let i = 0; i < updateFishCount; i++) {
-      if (i < activeFish) {
-        const ang = this.envProps.fishAngles[i] + elapsed * this.envProps.fishSpeeds[i];
-        const rad = this.envProps.fishRadii[i];
-        this.dummy.position.set(Math.cos(ang) * rad, 0.04, Math.sin(ang) * rad);
-        this.dummy.rotation.set(0, -ang, 0);
-        this.dummy.scale.set(1, 1, 1);
-      } else {
-        this.dummy.scale.set(0, 0, 0);
-      }
+    // Animate visible reef fish school proportionally to cleaned percentage
+    if (activeFish !== this.lastActiveFish) {
+      this.lastActiveFish = activeFish;
+      this.envProps.fishMesh.count = activeFish;
+    }
+    for (let i = 0; i < activeFish; i++) {
+      const ang = this.envProps.fishAngles[i] + elapsed * this.envProps.fishSpeeds[i];
+      const rad = this.envProps.fishRadii[i];
+      this.dummy.position.set(Math.cos(ang) * rad, 0.05, Math.sin(ang) * rad);
+      this.dummy.rotation.set(0, -ang, 0);
+      this.dummy.scale.set(1, 1, 1);
       this.dummy.updateMatrix();
       this.envProps.fishMesh.setMatrixAt(i, this.dummy.matrix);
     }
-    if (updateFishCount > 0) {
+    if (activeFish > 0) {
       this.envProps.fishMesh.instanceMatrix.needsUpdate = true;
     }
-    this.lastActiveFish = activeFish;
   }
 
   private getActiveFishCount(): number {
@@ -1944,33 +1981,37 @@ export class OceanScene {
 
   private spawnParticles(wx: number, wz: number, count: number, colorHex: number) {
     for (let i = 0; i < count; i++) {
-      if (this.particles.length >= this.MAX_PARTICLES) {
-        this.particles[0] = this.particles[this.particles.length - 1];
-        this.particles.pop();
-      }
-      this.particles.push({
-        x: wx + (Math.random() - 0.5) * 1.1,
-        y: 0.25 + Math.random() * 0.4,
-        z: wz + (Math.random() - 0.5) * 1.1,
-        vx: (Math.random() - 0.5) * 2.4,
-        vy: 1.5 + Math.random() * 2.0,
-        vz: (Math.random() - 0.5) * 2.4,
-        life: 0,
-        maxLife: 0.4 + Math.random() * 0.35,
-        colorHex,
-      });
+      const slot =
+        this.particleCount < this.MAX_PARTICLES
+          ? this.particleCount++
+          : Math.floor(Math.random() * this.MAX_PARTICLES);
+      const p = this.particles[slot];
+      p.x = wx + (Math.random() - 0.5) * 1.1;
+      p.y = 0.25 + Math.random() * 0.4;
+      p.z = wz + (Math.random() - 0.5) * 1.1;
+      p.vx = (Math.random() - 0.5) * 2.4;
+      p.vy = 1.5 + Math.random() * 2.0;
+      p.vz = (Math.random() - 0.5) * 2.4;
+      p.life = 0;
+      p.maxLife = 0.4 + Math.random() * 0.35;
+      p.colorHex = colorHex;
     }
   }
 
   private updateParticles(dt: number) {
-    if (this.particles.length === 0 && !this.particlesWasActive) return;
+    if (this.particleCount === 0) return;
 
-    for (let i = this.particles.length - 1; i >= 0; i--) {
+    for (let i = this.particleCount - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life += dt;
       if (p.life >= p.maxLife) {
-        this.particles[i] = this.particles[this.particles.length - 1];
-        this.particles.pop();
+        const lastIdx = this.particleCount - 1;
+        if (i !== lastIdx) {
+          const tmp = this.particles[i];
+          this.particles[i] = this.particles[lastIdx];
+          this.particles[lastIdx] = tmp;
+        }
+        this.particleCount = lastIdx;
         continue;
       }
       p.vy -= 6.5 * dt;
@@ -1979,8 +2020,8 @@ export class OceanScene {
       p.z += p.vz * dt;
     }
 
-    const activeCount = this.particles.length;
-    for (let i = 0; i < activeCount; i++) {
+    this.particleMesh.count = this.particleCount;
+    for (let i = 0; i < this.particleCount; i++) {
       const p = this.particles[i];
       const s = 1 - p.life / p.maxLife;
       this.dummy.position.set(p.x, p.y, p.z);
@@ -1992,18 +2033,12 @@ export class OceanScene {
       this.particleMesh.setColorAt(i, this._pColor);
     }
 
-    if (this.particlesWasActive || activeCount > 0) {
-      this.dummy.scale.set(0, 0, 0);
-      this.dummy.updateMatrix();
-      for (let i = activeCount; i < this.MAX_PARTICLES; i++) {
-        this.particleMesh.setMatrixAt(i, this.dummy.matrix);
-      }
+    if (this.particleCount > 0) {
       this.particleMesh.instanceMatrix.needsUpdate = true;
-      if (this.particleMesh.instanceColor && activeCount > 0) {
+      if (this.particleMesh.instanceColor) {
         this.particleMesh.instanceColor.needsUpdate = true;
       }
     }
-    this.particlesWasActive = activeCount > 0;
   }
 
   private emitStats() {
@@ -2027,7 +2062,7 @@ export class OceanScene {
       zoneClearedPct: this.clearedPctCache,
       currentZone: this.currentZone,
       totalZones: TOTAL_ZONES,
-      zoneUnlockCost: ZONE_UNLOCK_COST,
+      zoneUnlockCost: getZoneUnlockCost(this.currentZone),
       pendingZoneUnlock: this.pendingZoneUnlock,
       allZonesCleared: this.allZonesCleared,
       level: this.level,

@@ -160,6 +160,20 @@ export class OceanDebrisField {
     return Math.max(0, Math.min(100, (1 - rem / data.totalInitialMass) * 100));
   }
 
+  public getOceanClearedPct(): number {
+    let totalInit = 0;
+    let totalRem = 0;
+    for (let z = 1; z <= TOTAL_ZONES; z++) {
+      const data = this.zones.get(z);
+      if (!data) continue;
+      totalInit += data.totalInitialMass;
+      for (let i = 0; i < data.count; i++) totalRem += data.mass[i];
+    }
+    if (totalInit <= 0) return 100;
+    const pct = (1 - totalRem / totalInit) * 100;
+    return pct < 0.001 ? 0 : Math.min(100, pct);
+  }
+
   public hasRemainingMassUpTo(maxZone: number): boolean {
     for (let z = 1; z <= maxZone; z++) {
       const data = this.zones.get(z);
@@ -240,6 +254,7 @@ export class OceanDebrisField {
           if (!bucket) continue;
           for (let k = 0; k < bucket.length; k++) {
             const i = bucket[k];
+            if (data.mass[i] <= 0.001) continue;
             const dx = data.posX[i] - x;
             const dz = data.posZ[i] - z;
             if (dx * dx + dz * dz <= rSq) {
@@ -306,8 +321,9 @@ export class OceanDebrisField {
       const maxUnits = remBudget / data.kgPerUnit;
       const take = Math.min(cur, maxUnits);
       if (take > 0) {
-        data.mass[c.idx] = cur - take < 0.05 ? 0 : cur - take;
-        const kg = take * data.kgPerUnit;
+        const actualTake = cur - take < 0.05 ? cur : take;
+        data.mass[c.idx] = cur - actualTake;
+        const kg = actualTake * data.kgPerUnit;
         totalKg += kg;
         remBudget -= kg;
 
@@ -333,9 +349,10 @@ export function generateRelics(
   const revealedSet = new Set(revealedIds);
   const instances: RelicInstance[] = [];
 
+  const RELIC_ZONES = [1, 1, 2, 4, 6, 8, 10, 13];
   for (let i = 0; i < RELICS.length; i++) {
     const def = RELICS[i];
-    const targetZone = i < 3 ? 1 : Math.min(TOTAL_ZONES, 2 + (i - 3));
+    const targetZone = RELIC_ZONES[i] ?? Math.min(TOTAL_ZONES, 2 + i);
     const { innerRadius, outerRadius } = getZoneBounds(targetZone);
     const angle = i * 2.3999632 + 0.5;
     const rad = innerRadius + (outerRadius - innerRadius) * (0.35 + ((i * 19) % 50) / 100);

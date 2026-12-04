@@ -36,9 +36,25 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
   boostCbRef.current = onTouchBoost;
 
   useEffect(() => {
-    return () => {
+    const resetTouches = () => {
+      stickTouchId.current = null;
+      lookTouchId.current = null;
+      boostTouchId.current = null;
+      setStickActive(false);
+      setBoostHeld(false);
+      setKnobOffset({ x: 0, y: 0 });
       moveCbRef.current(0, 0);
       boostCbRef.current(false);
+    };
+    const onVis = () => {
+      if (document.hidden) resetTouches();
+    };
+    window.addEventListener('blur', resetTouches);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.removeEventListener('blur', resetTouches);
+      document.removeEventListener('visibilitychange', onVis);
+      resetTouches();
     };
   }, []);
 
@@ -107,6 +123,8 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
 
       {/* Left Virtual Helm Stick */}
       <div
+        role="application"
+        aria-label="Movement Helm Joystick"
         className={`fixed z-30 flex touch-none items-center justify-center rounded-full border-2 border-cyan-400/45 bg-slate-950/35 backdrop-blur-[2px] transition-opacity ${
           stickActive ? 'opacity-95' : 'opacity-65'
         }`}
@@ -185,10 +203,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
           <button
             type="button"
             onTouchStart={(e) => {
-              e.stopPropagation();
-              if (!overdriveDisabled) onTriggerOverdrive();
-            }}
-            onClick={(e) => {
+              e.preventDefault();
               e.stopPropagation();
               if (!overdriveDisabled) onTriggerOverdrive();
             }}

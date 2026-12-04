@@ -1,5 +1,6 @@
 import React from 'react';
 import { VESSEL_MAP } from '../data/gameData';
+import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import { GameStatsSnapshot, PovMode } from '../types/game';
 import {
   Anchor,
@@ -65,6 +66,8 @@ export const HUD: React.FC<HUDProps> = ({
   const holdFull = holdPct >= 99.5;
   const hasOverdrive = (stats.skills.skim_overdrive || 0) >= 1;
   const [confirmReset, setConfirmReset] = React.useState(false);
+  const pauseDialogRef = React.useRef<HTMLDivElement>(null);
+  useModalFocusTrap(pauseDialogRef, !stats.isPlaying && !modalOpen);
 
   React.useEffect(() => {
     if (!confirmReset) return;
@@ -86,8 +89,8 @@ export const HUD: React.FC<HUDProps> = ({
         paddingLeft: 'max(0.625rem, env(safe-area-inset-left))',
       }}
     >
-      {/* Top Bar (z-30 above pause overlay) */}
-      <div className="relative z-30 flex flex-wrap items-start justify-between gap-2">
+      {/* Top Bar (hidden behind open Shop/Skills modals so focus stays trapped) */}
+      <div className={`relative z-30 flex flex-wrap items-start justify-between gap-2 ${modalOpen ? 'hidden' : ''}`}>
         {stats.isPlaying ? (
           <div
             style={{ fontSize: `${Math.round(12 * hudScale)}px` }}
@@ -307,15 +310,17 @@ export const HUD: React.FC<HUDProps> = ({
         </div>
       </div>
 
-      {/* Pause / Entry Card (z-20 above z-10 bottom dock, behind z-30 top bar) */}
+      {/* Pause / Entry Card (padded below top bar so short landscape viewports never overlap) */}
       {!stats.isPlaying && !modalOpen && (
         <div
+          ref={pauseDialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-labelledby="tide-title"
-          className="pointer-events-auto fixed inset-0 z-20 flex items-center justify-center bg-black/45 p-3 backdrop-blur-[2px] sm:p-4"
+          className="pointer-events-auto fixed inset-0 z-20 flex items-center justify-center bg-black/45 px-3 pb-3 pt-24 backdrop-blur-[2px] sm:px-4 sm:pb-4 sm:pt-20"
         >
-          <div className="touch-pan-y max-h-[86dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-cyan-400/40 bg-slate-950/92 p-4 text-center shadow-2xl sm:p-6">
+          <div className="touch-pan-y max-h-[calc(100dvh-7rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-cyan-400/40 bg-slate-950/92 p-4 text-center shadow-2xl sm:p-6">
             <div className="mx-auto mb-2 flex h-11 w-11 items-center justify-center rounded-2xl bg-cyan-500/15 text-cyan-400">
               <Waves className="h-6 w-6" />
             </div>
@@ -348,10 +353,10 @@ export const HUD: React.FC<HUDProps> = ({
               <button
                 type="button"
                 onClick={onOpenShop}
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-bold text-slate-100 sm:hidden"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-bold text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 sm:hidden"
               >
                 <Anchor className="h-4 w-4 text-cyan-400" />
-                Shipyard
+                Shop
               </button>
 
               <button
@@ -435,6 +440,12 @@ export const HUD: React.FC<HUDProps> = ({
                   </button>
                   <button
                     type="button"
+                    aria-live="polite"
+                    aria-label={
+                      confirmReset
+                        ? 'Confirm reset progress and start a new ocean sector'
+                        : 'Reset progress and start a new sea'
+                    }
                     onClick={() => {
                       if (confirmReset) {
                         setConfirmReset(false);
@@ -443,7 +454,7 @@ export const HUD: React.FC<HUDProps> = ({
                         setConfirmReset(true);
                       }
                     }}
-                    className={`flex min-h-[34px] items-center gap-1 rounded-md px-2.5 text-[11px] font-semibold transition ${
+                    className={`flex min-h-[38px] items-center gap-1 rounded-md px-2.5 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
                       confirmReset
                         ? 'bg-rose-600 text-white'
                         : 'bg-slate-800 text-rose-300 hover:bg-slate-700'
@@ -486,9 +497,9 @@ export const HUD: React.FC<HUDProps> = ({
         </div>
       )}
 
-      {/* Bottom Dock & Prompts */}
+      {/* Bottom Dock & Prompts (elevated above mobile stick/boost on touch viewports) */}
       <div className="relative z-10 flex flex-col items-center gap-2">
-        <div className="flex flex-wrap items-center justify-center gap-2">
+        <div className={`flex flex-wrap items-center justify-center gap-2 ${stats.isTouchDevice && stats.isPlaying ? 'mb-16' : ''}`}>
           {stats.isPlaying && holdPct >= 85 && !stats.nearDock && (
             <div className="flex items-center gap-1.5 rounded-full border border-emerald-400/50 bg-emerald-950/80 px-3 py-1 text-[11px] font-bold text-emerald-200 shadow-lg backdrop-blur-md">
               <Anchor className="h-3.5 w-3.5 text-emerald-400" />
@@ -516,11 +527,11 @@ export const HUD: React.FC<HUDProps> = ({
           )}
         </div>
 
-        {/* Mini-Radar during active desktop play */}
+        {/* Mini-Radar during active desktop play (md+ prevents tight clearance against bottom dock) */}
         {stats.isPlaying && !stats.isTouchDevice && (
           <div
             aria-hidden="true"
-            className="pointer-events-none fixed hidden h-20 w-20 rounded-full border border-cyan-400/35 bg-slate-950/65 shadow-lg backdrop-blur-md sm:block"
+            className="pointer-events-none fixed hidden h-20 w-20 rounded-full border border-cyan-400/35 bg-slate-950/65 shadow-lg backdrop-blur-md md:block"
             style={{
               left: 'max(0.75rem, env(safe-area-inset-left))',
               bottom: 'max(0.75rem, env(safe-area-inset-bottom))',
