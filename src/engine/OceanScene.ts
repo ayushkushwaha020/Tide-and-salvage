@@ -23,6 +23,7 @@ import {
 import { buildOceanEnvironment, OceanEnvironmentProps, SalvageBoatRig } from './boatAndProps';
 import { createOceanWaterTexture, createOceanWaveBumpTexture } from './proceduralTextures';
 import {
+  DOCK_CLEAR_RADIUS,
   DOCK_INTERACT_RADIUS,
   DOCK_POS,
   generateRelics,
@@ -634,7 +635,8 @@ export class OceanScene {
           vec3 zenith = vec3(0.08, 0.34, 0.68);
           vec3 col = mix(horizon, zenith, smoothstep(0.0, 0.72, h));
           float sun = max(dot(normalize(vDir), sunDir), 0.0);
-          col += vec3(1.0, 0.92, 0.72) * pow(sun, 48.0) * 0.65;
+          col += vec3(1.0, 0.92, 0.72) * pow(sun, 42.0) * 0.65;
+          col += vec3(1.0, 0.97, 0.86) * smoothstep(0.9965, 0.999, sun) * 1.4;
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -677,9 +679,52 @@ export class OceanScene {
         bumpMap: this.oceanBumpTex,
         bumpScale: 0.14,
         specular: 0xbae6fd,
-        shininess: 78,
+        shininess: 82,
       });
     }
+
+    // Minecraft-shader-inspired water surface: animated caustics, sun sparkles, Fresnel sky tint & dock foam ring
+    this.oceanMat.customProgramCacheKey = () =>
+      this.isLowPowerMobile ? 'mc-ocean-shader-mob-v1' : 'mc-ocean-shader-hq-v1';
+    this.oceanMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = this.bobUniforms.uTime;
+      shader.uniforms.uSunDir = { value: sunDir };
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          varying vec3 vOceanWorldPos;`,
+        )
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+          vOceanWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          uniform float uTime;
+          uniform vec3 uSunDir;
+          varying vec3 vOceanWorldPos;`,
+        )
+        .replace(
+          '#include <dithering_fragment>',
+          `vec2 wXZ = vOceanWorldPos.xz;
+          float w1 = sin(wXZ.x * 0.55 + uTime * 1.6) * cos(wXZ.y * 0.55 - uTime * 1.3);
+          float w2 = sin((wXZ.x + wXZ.y) * 0.9 - uTime * 2.1);
+          float caustic = smoothstep(0.35, 0.95, 0.5 + 0.28 * w1 + 0.22 * w2);
+          vec3 viewDir = normalize(vViewPosition);
+          float fresnel = pow(1.0 - clamp(viewDir.y, 0.0, 1.0), 3.0);
+          vec3 skyTint = vec3(0.56, 0.85, 0.98);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, skyTint, fresnel * 0.34);
+          gl_FragColor.rgb += vec3(0.22, 0.42, 0.48) * caustic * 0.28;
+          float dockDist = length(wXZ);
+          float foamRing = smoothstep(0.65, 0.0, abs(dockDist - 4.9 + sin(atan(wXZ.y, wXZ.x) * 8.0 + uTime * 2.0) * 0.16));
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.88, 0.97, 1.0), foamRing * 0.42);
+          #include <dithering_fragment>`,
+        );
+    };
     this.oceanMesh = new THREE.Mesh(oceanGeo, this.oceanMat);
     this.oceanMesh.receiveShadow = true;
     this.scene.add(this.oceanMesh);
@@ -1708,11 +1753,14 @@ export class OceanScene {
         const slot = this.renderedZones.get(z);
         if (!data || !slot) continue;
         for (const idx of indices) {
-          // Vacuum suction pull: update spatialBuckets via relocateDebris so trash never gets orphaned!
+          // Vacuum suction pull: update spatialBuckets via relocateDebris so trash never gets orphaned,
+          // and keep central hub lagoon completely free of debris.
           if (data.mass[idx] > 0.001) {
             const nx = data.posX[idx] + (this.boatPos.x - data.posX[idx]) * Math.min(0.45, dt * 6);
             const nz = data.posZ[idx] + (this.boatPos.z - data.posZ[idx]) * Math.min(0.45, dt * 6);
-            this.field.relocateDebris(data, idx, nx, nz);
+            if (Math.hypot(nx, nz) >= DOCK_CLEAR_RADIUS) {
+              this.field.relocateDebris(data, idx, nx, nz);
+            }
           }
           this.updateSingleDebris(data, slot, idx);
         }
@@ -1875,8 +1923,8 @@ export class OceanScene {
   }
 
   private getActiveFishCount(): number {
-    const score = (this.currentZone - 1) * 6 + Math.round((this.clearedPctCache / 100) * 12);
-    return Math.min(this.envProps.fishRadii.length, Math.max(4, score));
+    const score = (this.currentZone - 1) * 6 + Math.round((this.clearedPctCache / 100) * 14);
+    return Math.min(this.envProps.fishRadii.length, Math.max(18, 16 + score));
   }
 
   private spawnParticles(wx: number, wz: number, count: number, colorHex: number) {

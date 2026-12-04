@@ -147,7 +147,7 @@ export const HUD: React.FC<HUDProps> = ({
           </div>
         )}
 
-        <div className="pointer-events-auto ml-auto flex flex-wrap items-center justify-end gap-1.5">
+        <div className="pointer-events-auto ml-auto flex flex-wrap items-start justify-end gap-1.5">
           {stats.isPlaying && (
             <>
               <button
@@ -169,76 +169,104 @@ export const HUD: React.FC<HUDProps> = ({
                 {stats.povMode === 'first' ? '1st' : stats.povMode === 'second' ? '2nd' : '3rd'}
               </button>
 
-              <div className="hidden items-center gap-1 rounded-full border border-slate-700/70 bg-slate-950/65 px-1.5 py-1 shadow-lg backdrop-blur-md sm:flex">
-                <Eye className="mx-1 h-3.5 w-3.5 text-cyan-400" />
-                {(
-                  [
-                    { id: 'first', label: '1st (1)' },
-                    { id: 'second', label: '2nd (2)' },
-                    { id: 'third', label: '3rd (3)' },
-                  ] as { id: PovMode; label: string }[]
-                ).map((opt) => (
-                  <button
-                    type="button"
-                    key={opt.id}
-                    onClick={() => onSetPov(opt.id)}
-                    aria-pressed={stats.povMode === opt.id}
-                    title={`Switch to ${opt.label}`}
-                    className={`rounded-full px-2 py-1 text-[11px] font-bold transition ${
-                      stats.povMode === opt.id
-                        ? 'bg-cyan-500 text-slate-950'
-                        : 'text-slate-300 hover:bg-slate-800'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+              <div className="hidden flex-col items-center sm:flex">
+                <div className="flex items-center gap-1 rounded-full border border-slate-700/70 bg-slate-950/65 px-1.5 py-1 shadow-lg backdrop-blur-md">
+                  <Eye className="mx-1 h-3.5 w-3.5 text-cyan-400" />
+                  {(
+                    [
+                      { id: 'first', label: '1st', key: '1' },
+                      { id: 'second', label: '2nd', key: '2' },
+                      { id: 'third', label: '3rd', key: '3' },
+                    ] as { id: PovMode; label: string; key: string }[]
+                  ).map((opt) => (
+                    <button
+                      type="button"
+                      key={opt.id}
+                      onClick={() => onSetPov(opt.id)}
+                      aria-pressed={stats.povMode === opt.id}
+                      title={`Switch to ${opt.label} POV (${opt.key})`}
+                      className={`rounded-full px-2 py-1 text-[11px] font-bold transition ${
+                        stats.povMode === opt.id
+                          ? 'bg-cyan-500 text-slate-950'
+                          : 'text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      {opt.label} [{opt.key}]
+                    </button>
+                  ))}
+                </div>
+                {!stats.isTouchDevice && (
+                  <span className="mt-0.5 rounded bg-slate-950/80 px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-cyan-300">
+                    [V] Cycle POV
+                  </span>
+                )}
               </div>
             </>
           )}
 
-          <button
-            type="button"
-            onClick={onOpenShop}
-            title="Shop (B)"
-            aria-label="Open Shop (B)"
-            className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-full border border-slate-700/70 bg-slate-950/65 px-3 py-2 text-xs font-semibold text-slate-100 shadow-lg backdrop-blur-md hover:border-cyan-400/60"
-          >
-            <Anchor className="h-4 w-4 text-cyan-400" />
-            <span className="hidden sm:inline">Shop (B)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenJournal}
-            title="Skills & Log (J)"
-            aria-label="Open Skills and Log (J)"
-            className="relative flex min-h-[40px] items-center justify-center gap-1.5 rounded-full border border-slate-700/70 bg-slate-950/65 px-3 py-2 text-xs font-semibold text-slate-100 shadow-lg backdrop-blur-md hover:border-cyan-400/60"
-          >
-            <BookOpen className="h-4 w-4 text-amber-400" />
-            <span className="hidden sm:inline">Skills (J)</span>
-            {stats.skillPoints > 0 && (
-              <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-cyan-400 text-[10px] font-black text-slate-950">
-                {stats.skillPoints}
+          <div className="flex flex-col items-center">
+            <button
+              type="button"
+              onClick={onOpenShop}
+              title="Open Shop (B)"
+              aria-label="Open Shop (B)"
+              className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-full border border-slate-700/70 bg-slate-950/65 px-3 py-2 text-xs font-semibold text-slate-100 shadow-lg backdrop-blur-md hover:border-cyan-400/60"
+            >
+              <Anchor className="h-4 w-4 text-cyan-400" />
+              <span className="hidden sm:inline">Shop</span>
+            </button>
+            {!stats.isTouchDevice && (
+              <span className="mt-0.5 rounded bg-slate-950/80 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
+                [B]
               </span>
             )}
-          </button>
+          </div>
 
-          <button
-            type="button"
-            onClick={onToggleMute}
-            aria-pressed={muted}
-            title={muted ? 'Unmute Sound (M)' : 'Mute Sound (M)'}
-            aria-label={muted ? 'Unmute Sound (M)' : 'Mute Sound (M)'}
-            className="flex min-h-[40px] items-center justify-center gap-1 rounded-full border border-slate-700/70 bg-slate-950/65 px-2.5 py-2 text-xs font-semibold text-slate-200 shadow-lg backdrop-blur-md hover:border-cyan-400/60"
-          >
-            {muted ? (
-              <VolumeX className="h-4 w-4 text-rose-400" />
-            ) : (
-              <Volume2 className="h-4 w-4 text-emerald-400" />
+          <div className="flex flex-col items-center">
+            <button
+              type="button"
+              onClick={onOpenJournal}
+              title="Open Skills & Log (J)"
+              aria-label="Open Skills and Log (J)"
+              className="relative flex min-h-[40px] items-center justify-center gap-1.5 rounded-full border border-slate-700/70 bg-slate-950/65 px-3 py-2 text-xs font-semibold text-slate-100 shadow-lg backdrop-blur-md hover:border-cyan-400/60"
+            >
+              <BookOpen className="h-4 w-4 text-amber-400" />
+              <span className="hidden sm:inline">Skills</span>
+              {stats.skillPoints > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-cyan-400 text-[10px] font-black text-slate-950">
+                  {stats.skillPoints}
+                </span>
+              )}
+            </button>
+            {!stats.isTouchDevice && (
+              <span className="mt-0.5 rounded bg-slate-950/80 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
+                [J]
+              </span>
             )}
-            <span className="hidden md:inline">{muted ? 'Muted (M)' : 'Sound (M)'}</span>
-          </button>
+          </div>
+
+          <div className="flex flex-col items-center">
+            <button
+              type="button"
+              onClick={onToggleMute}
+              aria-pressed={muted}
+              title={muted ? 'Unmute Sound (M)' : 'Mute Sound (M)'}
+              aria-label={muted ? 'Unmute Sound (M)' : 'Mute Sound (M)'}
+              className="flex min-h-[40px] items-center justify-center gap-1 rounded-full border border-slate-700/70 bg-slate-950/65 px-2.5 py-2 text-xs font-semibold text-slate-200 shadow-lg backdrop-blur-md hover:border-cyan-400/60"
+            >
+              {muted ? (
+                <VolumeX className="h-4 w-4 text-rose-400" />
+              ) : (
+                <Volume2 className="h-4 w-4 text-emerald-400" />
+              )}
+              <span className="hidden md:inline">{muted ? 'Muted' : 'Sound'}</span>
+            </button>
+            {!stats.isTouchDevice && (
+              <span className="mt-0.5 rounded bg-slate-950/80 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
+                [M]
+              </span>
+            )}
+          </div>
 
           {fullscreenSupported && (
             <button
@@ -258,16 +286,23 @@ export const HUD: React.FC<HUDProps> = ({
           )}
 
           {stats.isPlaying && (
-            <button
-              type="button"
-              onClick={onExitPlay}
-              title="Pause / Menu (Esc)"
-              aria-label="Pause game (Esc)"
-              className="flex min-h-[40px] items-center justify-center gap-1 rounded-full border border-slate-700/70 bg-slate-950/65 px-2.5 py-2 text-xs font-semibold text-slate-200 shadow-lg backdrop-blur-md hover:border-cyan-400/60"
-            >
-              <Pause className="h-4 w-4" />
-              <span className="hidden md:inline">Menu (Esc)</span>
-            </button>
+            <div className="flex flex-col items-center">
+              <button
+                type="button"
+                onClick={onExitPlay}
+                title="Pause / Menu (Esc)"
+                aria-label="Pause game (Esc)"
+                className="flex min-h-[40px] items-center justify-center gap-1 rounded-full border border-slate-700/70 bg-slate-950/65 px-2.5 py-2 text-xs font-semibold text-slate-200 shadow-lg backdrop-blur-md hover:border-cyan-400/60"
+              >
+                <Pause className="h-4 w-4" />
+                <span className="hidden md:inline">Menu</span>
+              </button>
+              {!stats.isTouchDevice && (
+                <span className="mt-0.5 rounded bg-slate-950/80 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
+                  [Esc]
+                </span>
+              )}
+            </div>
           )}
         </div>
       </div>

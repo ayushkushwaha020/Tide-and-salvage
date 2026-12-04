@@ -14,7 +14,7 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `7`
+- **Total Commits:** `8`
 - **Recorded History:**
   1. `6338d60` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Tide & Salvage 3D ocean skimmer game` (`31` files, `8,039` insertions)
   2. `57f45dc` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: polish Tide & Salvage with caustics, coral bloom, combo, dock LED board, radar, and Vitest suite` (`11` files, `670` insertions)
@@ -22,7 +22,8 @@
   4. `fc87abb` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: move build/type deps to dependencies and exclude tests from tsc app build for Render`
   5. `29cef71` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: add npm start script for Render Web Service`
   6. `37e76f1` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: fix orphaned debris clearing, upgrade ocean/island graphics, and add 1/2/3 POV + labeled HUD buttons`
-  7. `HEAD` (`fix: address Council of Critiques audit across controls, gameplay, WebGL perf, UI, and deploy`) | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Fixed 150ms mobile stick reset, Overdrive cooldown UI, desktop drag-orbit fallback + Esc exit, `getLocalDebrisAt` zero-debris surfacing, time-gated `skimCombo`, `soundEngine.setMuted(false)` unlock, GPU shader coral bobbing + `DynamicDrawUsage` fish + mobile `MeshLambertMaterial` ocean, HUD/Pause/Radar/Toast layout & 2-tap New Sea confirm, `render.yaml` CSP/Cache-Control, `tsconfig.test.json`, and `relocateDebris`/`SkimmerDrone` unit tests
+  7. `af81d85` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: address Council of Critiques audit across controls, gameplay, WebGL perf, UI, and deploy`
+  8. `HEAD` (`feat: add Minecraft oak boat, sculpted hub fish, ocean shader, and [B]/[J]/[M] HUD labels`) | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Rebuilt all 5 vessels including a Minecraft-style oak plank rowboat with animated oars, cleared debris from the central hub (`DOCK_CLEAR_RADIUS = 9.0`), replaced hub clutter with multi-part GPU tail-wagging fish, added a Minecraft-shader-inspired ocean + sun disc + blocky clouds, and placed `[B]`/`[J]`/`[M]`/`[Esc]`/`[V]` keycap badges below HUD buttons
 
 ---
 

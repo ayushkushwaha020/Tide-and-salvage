@@ -94,6 +94,46 @@ export function createDockPlankTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+export function createMinecraftPlankTexture(): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(64, 64);
+  ctx.fillStyle = '#9c6b3b';
+  ctx.fillRect(0, 0, 64, 64);
+
+  const colors = ['#a87442', '#8f5f32', '#b37e4a', '#7c5028'];
+  for (let row = 0; row < 4; row++) {
+    const y = row * 16;
+    ctx.fillStyle = colors[row % colors.length];
+    ctx.fillRect(0, y, 64, 15);
+    // Pixel grain speckles
+    for (let px = 0; px < 64; px += 4) {
+      if ((px + row * 7) % 12 === 0) {
+        ctx.fillStyle = '#6b4220';
+        ctx.fillRect(px, y + 4 + ((px * 3) % 8), 4, 2);
+      } else if ((px + row * 5) % 16 === 0) {
+        ctx.fillStyle = '#c48f5a';
+        ctx.fillRect(px, y + 2 + ((px * 5) % 8), 4, 2);
+      }
+    }
+    // Plank seam
+    ctx.fillStyle = '#4a2c11';
+    ctx.fillRect(0, y + 15, 64, 1);
+  }
+  // Vertical plank joints
+  ctx.fillStyle = '#4a2c11';
+  ctx.fillRect(31, 0, 1, 16);
+  ctx.fillRect(15, 16, 1, 16);
+  ctx.fillRect(47, 32, 1, 16);
+  ctx.fillRect(23, 48, 1, 16);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestMipmapLinearFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export class DockDisplayBoard {
   public readonly texture: THREE.CanvasTexture;
   private canvas: HTMLCanvasElement;

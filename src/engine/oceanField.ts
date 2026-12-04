@@ -2,7 +2,7 @@ import { RELICS, TOTAL_ZONES } from '../data/gameData';
 import { RelicInstance } from '../types/game';
 
 export const DOCK_POS = { x: 0, z: 0 };
-export const DOCK_CLEAR_RADIUS = 5.2;
+export const DOCK_CLEAR_RADIUS = 9.0;
 export const DOCK_INTERACT_RADIUS = 6.5;
 export const ZONE_BASE_RADIUS = 24;
 export const ZONE_RING_WIDTH = 13;
