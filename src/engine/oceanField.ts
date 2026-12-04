@@ -173,10 +173,20 @@ export class OceanDebrisField {
 
   public snapTinyRemainderIfComplete(zone: number): boolean {
     if (this.getZoneClearedPct(zone) < 98.0) return false;
+    return this.clearZone(zone);
+  }
+
+  public clearZone(zone: number): boolean {
     const data = this.zones.get(zone);
     if (!data) return false;
-    for (let i = 0; i < data.count; i++) data.mass[i] = 0;
-    return true;
+    let changed = false;
+    for (let i = 0; i < data.count; i++) {
+      if (data.mass[i] > 0) {
+        data.mass[i] = 0;
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   /**

@@ -342,6 +342,7 @@ export class OceanScene {
     this.buildSkyLightsAndOcean();
     this.envProps = buildOceanEnvironment(this.scene);
     this.initDebrisAssets();
+    this.clearCompletedZonesUpTo(this.allZonesCleared ? TOTAL_ZONES : this.currentZone - 1);
     this.syncRenderedZones();
     this.rebuildZoneBuoys();
     this.buildRelicMeshes();
@@ -973,9 +974,20 @@ export class OceanScene {
     return base * (1 + (this.upgrades.engine || 0) * 0.1);
   }
 
+  private clearCompletedZonesUpTo(maxClearedZone: number) {
+    for (let z = 1; z <= maxClearedZone; z++) {
+      if (this.field.clearZone(z)) {
+        const data = this.field.zones.get(z);
+        const slot = this.renderedZones.get(z);
+        if (data && slot) this.updateAllDebrisForZone(data, slot);
+      }
+    }
+  }
+
   private checkZoneCompletion() {
     if (this.currentZone >= TOTAL_ZONES) {
       if (!this.allZonesCleared && this.field.snapTinyRemainderIfComplete(this.currentZone)) {
+        this.clearCompletedZonesUpTo(TOTAL_ZONES);
         const data = this.field.zones.get(this.currentZone);
         const slot = this.renderedZones.get(this.currentZone);
         if (data && slot) this.updateAllDebrisForZone(data, slot);
@@ -995,6 +1007,7 @@ export class OceanScene {
 
     if (!this.pendingZoneUnlock) {
       if (!this.field.snapTinyRemainderIfComplete(this.currentZone)) return;
+      this.clearCompletedZonesUpTo(this.currentZone);
       const data = this.field.zones.get(this.currentZone);
       const slot = this.renderedZones.get(this.currentZone);
       if (data && slot) this.updateAllDebrisForZone(data, slot);
@@ -1006,6 +1019,7 @@ export class OceanScene {
     if (this.pendingZoneUnlock && this.cash >= ZONE_UNLOCK_COST) {
       this.cash -= ZONE_UNLOCK_COST;
       this.pendingZoneUnlock = false;
+      this.clearCompletedZonesUpTo(this.currentZone);
       this.currentZone += 1;
       this.syncRenderedZones();
       this.rebuildZoneBuoys();
@@ -1036,6 +1050,7 @@ export class OceanScene {
       );
       if (!hasRelic) {
         this.pendingZoneUnlock = false;
+        this.clearCompletedZonesUpTo(this.currentZone);
         this.currentZone += 1;
         this.syncRenderedZones();
         this.rebuildZoneBuoys();

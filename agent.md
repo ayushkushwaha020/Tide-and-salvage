@@ -14,7 +14,7 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `9`
+- **Total Commits:** `10`
 - **Recorded History:**
   1. `6338d60` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Tide & Salvage 3D ocean skimmer game` (`31` files, `8,039` insertions)
   2. `57f45dc` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: polish Tide & Salvage with caustics, coral bloom, combo, dock LED board, radar, and Vitest suite` (`11` files, `670` insertions)
@@ -24,7 +24,8 @@
   6. `37e76f1` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: fix orphaned debris clearing, upgrade ocean/island graphics, and add 1/2/3 POV + labeled HUD buttons`
   7. `af81d85` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: address Council of Critiques audit across controls, gameplay, WebGL perf, UI, and deploy`
   8. `f25355b` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: add Minecraft oak boat, sculpted hub fish, ocean shader, and [B]/[J]/[M] HUD labels`
-  9. `HEAD` (`fix: refine fish silhouette with streamlined body and pectoral/tail fins`) | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Replaced box fish body with streamlined ellipsoid + flared tail fin + dorsal/pectoral fins so fish are unmistakably distinct from floating debris
+  9. `3dfbd59` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: refine fish silhouette with streamlined body and pectoral/tail fins`
+  10. `HEAD` (`fix: auto-clear all debris in completed zones on load and zone unlock`) | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Added `clearZone()` & `clearCompletedZonesUpTo()` so zero straggler bags/debris remain in any cleared zone, leaving only un-cleared debris for the active/next zone
 
 ---
 
