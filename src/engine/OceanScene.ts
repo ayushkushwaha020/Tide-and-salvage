@@ -744,10 +744,14 @@ export class OceanScene {
 
     this.scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 1.15));
 
+    const coolFill = new THREE.DirectionalLight(0x7dd3fc, 0.45);
+    coolFill.position.set(-32, 16, -24);
+    this.scene.add(coolFill);
+
     const sun = new THREE.DirectionalLight(0xfff7ed, 2.0);
     sun.position.copy(sunDir).multiplyScalar(64);
     sun.castShadow = true;
-    const shadowSize = this.isLowPowerMobile ? 512 : 1024;
+    const shadowSize = this.isLowPowerMobile ? 512 : 2048;
     sun.shadow.mapSize.set(shadowSize, shadowSize);
     sun.shadow.camera.near = 8;
     sun.shadow.camera.far = 160;

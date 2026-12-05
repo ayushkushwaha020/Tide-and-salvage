@@ -14,7 +14,7 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `13`
+- **Total Commits:** `14`
 - **Recorded History:**
   1. `6338d60` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Tide & Salvage 3D ocean skimmer game` (`31` files, `8,039` insertions)
   2. `57f45dc` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: polish Tide & Salvage with caustics, coral bloom, combo, dock LED board, radar, and Vitest suite` (`11` files, `670` insertions)
@@ -28,7 +28,8 @@
   10. `ff670f2` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: auto-clear all debris in completed zones on load and zone unlock`
   11. `4968b22` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: resolve full Council of Critiques audit across WebGL, gameplay, UI/a11y, and tests`
   12. `d108099` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `docs: add README.md with live Render game link`
-  13. `HEAD` (`feat: add 4 switchable captains, harbor lighthouse & dock upgrades, rare salvage, whirlpool/oil hazards, contracts & fever`) | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Added 4 live-switchable deck Captain characters (`Coastal Skipper`, `Abyssal Diver`, `Marine Ranger`, `Storm Buccaneer`) on `SalvageBoatRig`, 3D Harbor Lighthouse & Dockyard upgrades (`lighthouseBeacon`, `solarArray`, `compactorCrane`), Golden Ambergris & Bio-Coral rare salvage, `SeaHazardManager` (Oil Slicks & Whirlpool eye hazard / rim boost), timed Maritime Contracts + `1x–3x` Fever Multiplier, and camera shake
+  13. `e6dbf01` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: add 4 switchable captains, harbor lighthouse & dock upgrades, rare salvage, whirlpool/oil hazards, contracts & fever`
+  14. `HEAD` (`style: add cool sky bounce light and 2048px desktop shadows`) | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Added cool azure directional fill light and upgraded desktop shadow map resolution to `2048px`
 
 ---
 
