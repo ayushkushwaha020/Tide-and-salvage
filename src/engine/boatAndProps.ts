@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { VESSEL_MAP } from '../data/gameData';
-import { VesselId } from '../types/game';
+import { CAPTAIN_MAP, VESSEL_MAP } from '../data/gameData';
+import { CaptainId, VesselId } from '../types/game';
 import { DOCK_INTERACT_RADIUS, DOCK_POS } from './oceanField';
 import {
   createDockPlankTexture,
@@ -9,9 +9,41 @@ import {
   DockDisplayBoard,
 } from './proceduralTextures';
 
+function createUniformTexture(baseHex: number, accentHex: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 16;
+  c.height = 16;
+  const ctx = c.getContext('2d')!;
+  const col = new THREE.Color(baseHex);
+  const dark = col.clone().multiplyScalar(0.72);
+  const acc = new THREE.Color(accentHex);
+
+  ctx.fillStyle = `#${col.getHexString()}`;
+  ctx.fillRect(0, 0, 16, 16);
+  ctx.fillStyle = `#${dark.getHexString()}`;
+  for (let y = 0; y < 16; y += 4) ctx.fillRect(0, y, 16, 1);
+  // Crisp captain life-vest / foul-weather reflective stripe
+  ctx.fillStyle = `#${acc.getHexString()}`;
+  ctx.fillRect(0, 6, 16, 2);
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 12, 16, 1);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export class SalvageBoatRig {
   public readonly root = new THREE.Group();
   private hullGroup = new THREE.Group();
+  private captainGroup = new THREE.Group();
+  private captainArmL = new THREE.Group();
+  private captainArmR = new THREE.Group();
+  private captainHead = new THREE.Group();
   private cargoPile!: THREE.Mesh;
   private boomRing!: THREE.Mesh;
   private intakeRotor: THREE.Object3D | null = null;
@@ -19,11 +51,124 @@ export class SalvageBoatRig {
   private portOar: THREE.Object3D | null = null;
   private starOar: THREE.Object3D | null = null;
   private mcPlankTex: THREE.CanvasTexture | null = null;
+  private captainTex: THREE.CanvasTexture | null = null;
+  private currentVessel: VesselId = 'skiff';
+  private currentCaptain: CaptainId = 'coastal_skipper';
   private tiltTarget = 0;
 
-  constructor() {
+  constructor(initialCaptain: CaptainId = 'coastal_skipper') {
+    this.currentCaptain = initialCaptain;
     this.buildRing();
     this.setVessel('skiff');
+  }
+
+  public setCaptain(captainId: CaptainId) {
+    this.currentCaptain = captainId;
+    this.rebuildCaptain();
+  }
+
+  private rebuildCaptain() {
+    this.disposeGroup(this.captainGroup);
+    while (this.captainGroup.children.length > 0) {
+      this.captainGroup.remove(this.captainGroup.children[0]);
+    }
+    this.captainTex?.dispose();
+
+    const def = CAPTAIN_MAP[this.currentCaptain] || CAPTAIN_MAP.coastal_skipper;
+    this.captainTex = createUniformTexture(def.coatColor, def.accentColor);
+
+    const coatMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: this.captainTex });
+    const skinMat = new THREE.MeshLambertMaterial({ color: def.skinColor });
+    const pantsMat = new THREE.MeshLambertMaterial({ color: def.pantsColor });
+    const hatMat = new THREE.MeshLambertMaterial({ color: def.hatColor });
+    const accentMat = new THREE.MeshLambertMaterial({ color: def.accentColor });
+    const bootMat = new THREE.MeshLambertMaterial({ color: 0x292524 });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+    const whiteMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+
+    const isSkiff = this.currentVessel === 'skiff';
+    const scale = VESSEL_MAP[this.currentVessel].isMotorized
+      ? Math.min(1.2, 1.0 + ['catamaran', 'trawler', 'sweeper', 'guardian'].indexOf(this.currentVessel) * 0.06)
+      : 0.96;
+    this.captainGroup.position.set(0, isSkiff ? 0.28 : 0.62 * scale, isSkiff ? 0.36 : 0.85 * scale);
+
+    for (const lx of [-0.12, 0.12]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.42, 0.18), pantsMat);
+      leg.position.set(lx, 0.22, 0);
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, 0.24), bootMat);
+      boot.position.set(lx, 0.05, -0.02);
+      this.captainGroup.add(leg, boot);
+    }
+
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.5, 0.26), coatMat);
+    torso.position.set(0, 0.68, 0);
+    torso.castShadow = true;
+    this.captainGroup.add(torso);
+
+    this.captainHead = new THREE.Group();
+    this.captainHead.position.set(0, 0.94, 0);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.34), skinMat);
+    head.position.y = 0.17;
+    head.castShadow = true;
+    this.captainHead.add(head);
+
+    if (def.headStyle === 'helmet') {
+      const dome = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.4, 0.42), hatMat);
+      dome.position.y = 0.19;
+      const glass = new THREE.Mesh(
+        new THREE.BoxGeometry(0.26, 0.18, 0.06),
+        new THREE.MeshBasicMaterial({ color: 0x22d3ee }),
+      );
+      glass.position.set(0, 0.19, -0.22);
+      this.captainHead.add(dome, glass);
+    } else {
+      for (const ex of [-0.08, 0.08]) {
+        const ew = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.055, 0.03), whiteMat);
+        ew.position.set(ex, 0.2, -0.17);
+        const ep = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.045, 0.035), eyeMat);
+        ep.position.set(ex, 0.2, -0.175);
+        this.captainHead.add(ew, ep);
+      }
+      if (def.headStyle === 'souwester') {
+        const brim = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 0.48), hatMat);
+        brim.position.set(0, 0.36, 0.02);
+        const crown = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.32), hatMat);
+        crown.position.y = 0.43;
+        this.captainHead.add(brim, crown);
+      } else if (def.headStyle === 'cap') {
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.13, 0.36), hatMat);
+        cap.position.y = 0.37;
+        const bill = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.04, 0.18), accentMat);
+        bill.position.set(0, 0.33, -0.22);
+        const shades = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.08, 0.06), eyeMat);
+        shades.position.set(0, 0.2, -0.18);
+        this.captainHead.add(cap, bill, shades);
+      } else {
+        const beard = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.14, 0.18), bootMat);
+        beard.position.set(0, 0.06, -0.12);
+        const tricornBase = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.08, 3), hatMat);
+        tricornBase.position.y = 0.38;
+        const tricornTrim = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.28), accentMat);
+        tricornTrim.position.y = 0.42;
+        this.captainHead.add(beard, tricornBase, tricornTrim);
+      }
+    }
+    this.captainGroup.add(this.captainHead);
+
+    this.captainArmL = new THREE.Group();
+    this.captainArmL.position.set(-0.3, 0.88, 0);
+    const armLM = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.44, 0.15), coatMat);
+    armLM.position.y = -0.2;
+    this.captainArmL.add(armLM);
+
+    this.captainArmR = new THREE.Group();
+    this.captainArmR.position.set(0.3, 0.88, 0);
+    const armRM = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.44, 0.15), coatMat);
+    armRM.position.y = -0.2;
+    this.captainArmR.add(armRM);
+
+    this.captainGroup.add(this.captainArmL, this.captainArmR);
+    this.hullGroup.add(this.captainGroup);
   }
 
   private buildRing() {
@@ -45,6 +190,7 @@ export class SalvageBoatRig {
   }
 
   public setVessel(vesselId: VesselId) {
+    this.currentVessel = vesselId;
     this.disposeGroup(this.hullGroup);
     while (this.hullGroup.children.length > 0) {
       this.hullGroup.remove(this.hullGroup.children[0]);
@@ -147,6 +293,7 @@ export class SalvageBoatRig {
       this.cargoPile.position.set(0, 0.34, 0.05);
       this.cargoPile.visible = false;
       this.hullGroup.add(this.cargoPile);
+      this.rebuildCaptain();
       return;
     }
 
@@ -360,6 +507,7 @@ export class SalvageBoatRig {
     this.cargoPile.position.set(0, 0.48, -0.35 * scale);
     this.cargoPile.visible = false;
     this.hullGroup.add(this.cargoPile);
+    this.rebuildCaptain();
   }
 
   public update(
@@ -393,7 +541,14 @@ export class SalvageBoatRig {
       this.portOar.rotation.z = dip;
       this.starOar.rotation.y = -sweep;
       this.starOar.rotation.z = -dip;
+      this.captainArmL.rotation.x = -0.55 + sweep * 0.65;
+      this.captainArmR.rotation.x = -0.55 + sweep * 0.65;
+    } else {
+      const steer = THREE.MathUtils.clamp(opts.turnRate * 0.4, -0.5, 0.5);
+      this.captainArmL.rotation.x = -0.55 + steer * 0.35;
+      this.captainArmR.rotation.x = -0.55 - steer * 0.35;
     }
+    this.captainHead.rotation.y = THREE.MathUtils.clamp(-opts.turnRate * 0.35, -0.4, 0.4);
 
     if (opts.holdRatio > 0.02) {
       this.cargoPile.visible = true;
@@ -425,18 +580,22 @@ export class SalvageBoatRig {
 
   public restoreTextures() {
     if (this.mcPlankTex) this.mcPlankTex.needsUpdate = true;
+    if (this.captainTex) this.captainTex.needsUpdate = true;
   }
 
   public dispose() {
     this.disposeGroup(this.root);
     this.mcPlankTex?.dispose();
     this.mcPlankTex = null;
+    this.captainTex?.dispose();
+    this.captainTex = null;
   }
 }
 
 export interface OceanEnvironmentProps {
   dockRing: THREE.Mesh;
   radarSpinner: THREE.Group;
+  lighthouseBeacon: THREE.Group;
   clouds: THREE.Group;
   fishMesh: THREE.InstancedMesh;
   fishAngles: Float32Array;
@@ -445,6 +604,7 @@ export interface OceanEnvironmentProps {
   coralMesh: THREE.InstancedMesh;
   coralCoords: { x: number; z: number; scale: number }[];
   dockBoard: DockDisplayBoard;
+  updateDockTier: (lighthouseLv: number, solarLv: number, craneLv: number) => void;
   restoreTextures: () => void;
   dispose: () => void;
 }
@@ -558,6 +718,75 @@ export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps
   );
   dockRing.position.y = 0.09;
   dock.add(dockRing);
+
+  // Stacked Dockside Crates & Striped Harbor Lighthouse Tower (unlocked via Dock Upgrades)
+  const crateDeckMat = new THREE.MeshLambertMaterial({ color: 0x92400e });
+  for (let c = 0; c < 3; c++) {
+    const cr = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.72, 0.85), crateDeckMat);
+    cr.position.set(-2.3 + (c % 2) * 0.9, 0.8 + Math.floor(c / 2) * 0.72, 2.0);
+    cr.castShadow = true;
+    dock.add(cr);
+  }
+
+  const lighthouseGroup = new THREE.Group();
+  lighthouseGroup.position.set(-2.2, 0.45, -2.2);
+  lighthouseGroup.visible = false;
+  const lhWhite = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
+  const lhRed = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
+  for (let seg = 0; seg < 4; seg++) {
+    const segM = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.85 - seg * 0.1, 0.95 - seg * 0.1, 1.35, 10),
+      seg % 2 === 0 ? lhWhite : lhRed,
+    );
+    segM.position.y = 0.68 + seg * 1.35;
+    segM.castShadow = true;
+    lighthouseGroup.add(segM);
+  }
+  const lanternRoom = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.6, 0.6, 0.85, 10),
+    new THREE.MeshBasicMaterial({ color: 0xfef08a }),
+  );
+  lanternRoom.position.y = 5.8;
+  const lighthouseBeacon = new THREE.Group();
+  lighthouseBeacon.position.y = 5.8;
+  const beamGeo = new THREE.ConeGeometry(1.1, 5.2, 8);
+  beamGeo.rotateZ(Math.PI / 2);
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xfef08a,
+    transparent: true,
+    opacity: 0.25,
+    depthWrite: false,
+  });
+  const beam1 = new THREE.Mesh(beamGeo, beamMat);
+  beam1.position.x = 2.8;
+  lighthouseBeacon.add(beam1);
+  lighthouseGroup.add(lanternRoom, lighthouseBeacon);
+  dock.add(lighthouseGroup);
+
+  // Offshore Solar Pontoon Wings (unlocked via solarArray)
+  const solarArrayGroup = new THREE.Group();
+  solarArrayGroup.visible = false;
+  const spMat = new THREE.MeshPhongMaterial({ color: 0x1e3a8a, shininess: 90, specular: 0x93c5fd });
+  for (const sx of [-4.6, 4.6]) {
+    const fl = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.22, 3.6), yellowMat);
+    fl.position.set(sx, 0.12, 0);
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.1, 3.2), spMat);
+    panel.position.set(sx, 0.34, 0);
+    solarArrayGroup.add(fl, panel);
+  }
+  dock.add(solarArrayGroup);
+
+  // Heavy Hydraulic Compactor (unlocked via compactorCrane)
+  const compactorGroup = new THREE.Group();
+  compactorGroup.position.set(2.2, 0.45, -2.1);
+  compactorGroup.visible = false;
+  const compBase = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.5, 1.6), steelMat);
+  compBase.position.y = 0.75;
+  const compPress = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.45, 1.2), yellowMat);
+  compPress.position.y = 1.7;
+  compactorGroup.add(compBase, compPress);
+  dock.add(compactorGroup);
+
   scene.add(dock);
 
   // 2. Distant Layered Tropical Atoll Islands (Sand beach + Palm trunk + Frond canopy)
@@ -772,9 +1001,16 @@ export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps
     dockBoard.texture.dispose();
   };
 
+  const updateDockTier = (lighthouseLv: number, solarLv: number, craneLv: number) => {
+    lighthouseGroup.visible = lighthouseLv >= 1;
+    solarArrayGroup.visible = solarLv >= 1;
+    compactorGroup.visible = craneLv >= 1;
+  };
+
   return {
     dockRing,
     radarSpinner,
+    lighthouseBeacon,
     clouds,
     fishMesh,
     fishAngles,
@@ -783,6 +1019,7 @@ export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps
     coralMesh,
     coralCoords,
     dockBoard,
+    updateDockTier,
     restoreTextures,
     dispose,
   };

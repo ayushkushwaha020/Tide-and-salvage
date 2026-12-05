@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { soundEngine } from '../audio/soundEngine';
 import {
+  CAPTAINS,
+  CAPTAIN_MAP,
+  DEBRIS_TIER_META,
+  DOCK_UPGRADE_MAP,
   DRONE_PURCHASE_COST,
   DRONE_UPGRADE_MAP,
   getUpgradeCost,
@@ -13,8 +17,12 @@ import {
   xpNeededForLevel,
 } from '../data/gameData';
 import {
+  CaptainId,
+  DebrisTier,
+  DockUpgradeId,
   DroneUpgradeId,
   GameStatsSnapshot,
+  MaritimeContractSnapshot,
   PovMode,
   RelicInstance,
   ToastItem,
@@ -23,6 +31,7 @@ import {
 } from '../types/game';
 import { buildOceanEnvironment, OceanEnvironmentProps, SalvageBoatRig } from './boatAndProps';
 import { createOceanWaterTexture, createOceanWaveBumpTexture } from './proceduralTextures';
+import { SeaHazardManager } from './seaHazard';
 import {
   DOCK_CLEAR_RADIUS,
   DOCK_INTERACT_RADIUS,
@@ -49,7 +58,9 @@ export interface SaveState {
   skillPoints: number;
   equippedVessel: VesselId;
   unlockedVessels: VesselId[];
+  captainId?: CaptainId;
   upgrades: Record<UpgradeId, number>;
+  dockUpgrades?: Record<DockUpgradeId, number>;
   hasDrone: boolean;
   droneUpgrades: Record<DroneUpgradeId, number>;
   droneCycles: number;
@@ -207,9 +218,11 @@ export class OceanScene {
   private totalEarned = 0;
   private totalKgRecycled = 0;
   private holdKg = 0;
+  private holdBonusKg = 0;
   private level = 1;
   private xp = 0;
   private skillPoints = 0;
+  private captainId: CaptainId = 'coastal_skipper';
   private equippedVessel: VesselId = 'skiff';
   private unlockedVessels: Set<VesselId> = new Set(['skiff']);
   private upgrades: Record<UpgradeId, number> = {
@@ -218,6 +231,11 @@ export class OceanScene {
     turbine: 0,
     recycle: 0,
     engine: 0,
+  };
+  private dockUpgrades: Record<DockUpgradeId, number> = {
+    lighthouseBeacon: 0,
+    solarArray: 0,
+    compactorCrane: 0,
   };
   private hasDrone = false;
   private droneUpgrades: Record<DroneUpgradeId, number> = {
@@ -228,9 +246,17 @@ export class OceanScene {
   private skills: Record<string, number> = {};
   private foundRelicIds = new Set<string>();
 
-  // Timers
+  // Timers & Addictive Loops
   private overdriveActive = 0;
   private overdriveCooldown = 0;
+  private feverMult = 1.0;
+  private feverTimer = 0;
+  private camTrauma = 0;
+  private seaHazards = new SeaHazardManager();
+  private activeContract: (MaritimeContractSnapshot & { kind: 'skim' | 'recycle' | 'combo' }) | null =
+    null;
+  private contractCooldown = 3.0;
+  private contractCounter = 0;
   private sanctuaryAccum = 0;
   private skimCombo = 0;
   private skimComboTimer = 0;
@@ -257,10 +283,11 @@ export class OceanScene {
     return take;
   };
   private readonly droneOnDeliver = (kg: number) => {
-    const earned = kg * this.getEffectivePricePerKg();
+    const earned = kg * this.getEffectivePricePerKg() * this.feverMult;
     this.cash += earned;
     this.totalEarned += earned;
     this.totalKgRecycled += kg;
+    this.advanceContract('recycle', kg);
     this.grantXp(kg * 3.0);
     soundEngine.playRecycle();
     this.checkZoneCompletion();
@@ -316,7 +343,9 @@ export class OceanScene {
       this.skillPoints = saved.skillPoints;
       this.equippedVessel = saved.equippedVessel;
       this.unlockedVessels = new Set(saved.unlockedVessels);
+      if (saved.captainId) this.captainId = saved.captainId;
       this.upgrades = saved.upgrades;
+      if (saved.dockUpgrades) this.dockUpgrades = saved.dockUpgrades;
       this.hasDrone = saved.hasDrone;
       this.droneUpgrades = saved.droneUpgrades;
       this.drone.restoreState(
@@ -371,10 +400,19 @@ export class OceanScene {
     this.buildParticlePool();
 
     this.boatRig.setVessel(this.equippedVessel);
+    this.boatRig.setCaptain(this.captainId);
     this.boatRig.root.position.copy(this.boatPos);
     this.scene.add(this.boatRig.root);
     this.scene.add(this.drone.root);
+    this.scene.add(this.seaHazards.root);
     this.scene.add(this.buoyGroup);
+    this.envProps.updateDockTier(
+      this.dockUpgrades.lighthouseBeacon,
+      this.dockUpgrades.solarArray,
+      this.dockUpgrades.compactorCrane,
+    );
+    this.seaHazards.reset(getZoneBounds(this.currentZone).outerRadius);
+    this.rollNewContract();
 
     this.bindEvents();
     this.checkZoneCompletion();
@@ -470,6 +508,26 @@ export class OceanScene {
           ? rawDS
           : 'idle';
 
+      const dockUpgrades: Record<DockUpgradeId, number> = {
+        lighthouseBeacon: 0,
+        solarArray: 0,
+        compactorCrane: 0,
+      };
+      if (p.dockUpgrades && typeof p.dockUpgrades === 'object') {
+        const rawM = p.dockUpgrades as Record<string, unknown>;
+        for (const id of Object.keys(dockUpgrades) as DockUpgradeId[]) {
+          dockUpgrades[id] = Math.floor(
+            this.sanitizeFinite(rawM[id], 0, 0, DOCK_UPGRADE_MAP[id].maxLevel),
+          );
+        }
+      }
+
+      const captainId: CaptainId =
+        typeof p.captainId === 'string' &&
+        Object.prototype.hasOwnProperty.call(CAPTAIN_MAP, p.captainId)
+          ? (p.captainId as CaptainId)
+          : 'coastal_skipper';
+
       return {
         version: 1,
         cash: this.sanitizeFinite(p.cash, 0),
@@ -484,7 +542,9 @@ export class OceanScene {
         skillPoints: Math.floor(this.sanitizeFinite(p.skillPoints, 0, 0, 1000)),
         equippedVessel,
         unlockedVessels: Array.from(unlockedSet),
+        captainId,
         upgrades,
+        dockUpgrades,
         hasDrone: Boolean(p.hasDrone),
         droneUpgrades,
         droneCycles: Math.floor(this.sanitizeFinite(p.droneCycles, 0)),
@@ -529,7 +589,9 @@ export class OceanScene {
         skillPoints: this.skillPoints,
         equippedVessel: this.equippedVessel,
         unlockedVessels: Array.from(this.unlockedVessels),
+        captainId: this.captainId,
         upgrades: { ...this.upgrades },
+        dockUpgrades: { ...this.dockUpgrades },
         hasDrone: this.hasDrone,
         droneUpgrades: { ...this.droneUpgrades },
         droneCycles: this.drone.cyclesCompleted,
@@ -568,6 +630,7 @@ export class OceanScene {
     this.totalEarned = 0;
     this.totalKgRecycled = 0;
     this.holdKg = 0;
+    this.holdBonusKg = 0;
     this.currentZone = 1;
     this.pendingZoneUnlock = false;
     this.allZonesCleared = false;
@@ -577,6 +640,13 @@ export class OceanScene {
     this.equippedVessel = 'skiff';
     this.unlockedVessels = new Set(['skiff']);
     this.upgrades = { hold: 0, boom: 0, turbine: 0, recycle: 0, engine: 0 };
+    this.dockUpgrades = { lighthouseBeacon: 0, solarArray: 0, compactorCrane: 0 };
+    this.envProps?.updateDockTier(0, 0, 0);
+    this.seaHazards.reset(getZoneBounds(1).outerRadius);
+    this.feverMult = 1.0;
+    this.feverTimer = 0;
+    this.camTrauma = 0;
+    this.rollNewContract();
     this.hasDrone = false;
     this.droneUpgrades = { droneSpeed: 0, droneHold: 0, droneBonus: 0 };
     this.drone.reset();
@@ -819,12 +889,20 @@ export class OceanScene {
 
       const c = new THREE.Color();
       for (let i = 0; i < data.count; i++) {
-        c.setHex(i % 3 === 0 ? 0x38bdf8 : i % 3 === 1 ? 0xf8fafc : 0x22d3ee);
-        plasticMesh.setColorAt(i, c);
-        c.setHex(i % 2 === 0 ? 0xef4444 : 0xf97316);
-        drumMesh.setColorAt(i, c);
-        c.setHex(0xb45309);
-        crateMesh.setColorAt(i, c);
+        const tier = data.tier[i] as DebrisTier;
+        if (tier !== 0) {
+          c.setHex(DEBRIS_TIER_META[tier].colorHex);
+          plasticMesh.setColorAt(i, c);
+          drumMesh.setColorAt(i, c);
+          crateMesh.setColorAt(i, c);
+        } else {
+          c.setHex(i % 3 === 0 ? 0x38bdf8 : i % 3 === 1 ? 0xf8fafc : 0x22d3ee);
+          plasticMesh.setColorAt(i, c);
+          c.setHex(i % 2 === 0 ? 0xef4444 : 0xf97316);
+          drumMesh.setColorAt(i, c);
+          c.setHex(0xb45309);
+          crateMesh.setColorAt(i, c);
+        }
       }
       if (plasticMesh.instanceColor) plasticMesh.instanceColor.needsUpdate = true;
       if (drumMesh.instanceColor) drumMesh.instanceColor.needsUpdate = true;
@@ -1011,7 +1089,52 @@ export class OceanScene {
   public getEffectivePricePerKg(): number {
     const base = 1.2 + (this.upgrades.recycle || 0) * 0.4;
     const sk = 1 + (this.skills.reef_bounty || 0) * 0.15;
-    return base * sk;
+    const solarMult = 1 + (this.dockUpgrades.solarArray || 0) * 0.18;
+    return base * sk * solarMult;
+  }
+
+  public setCaptain(id: CaptainId) {
+    const def = CAPTAIN_MAP[id];
+    if (!def) return;
+    this.captainId = id;
+    this.boatRig.setCaptain(id);
+    soundEngine.playUpgrade();
+    this.onToast({
+      title: `Captain Switched: ${def.name}`,
+      subtitle: def.tagline,
+      tone: 'cyan',
+    });
+    this.saveGame();
+    this.emitStats();
+  }
+
+  public cycleCaptain() {
+    const idx = CAPTAINS.findIndex((c) => c.id === this.captainId);
+    const next = CAPTAINS[(idx + 1) % CAPTAINS.length];
+    this.setCaptain(next.id);
+  }
+
+  public buyDockUpgrade(id: DockUpgradeId) {
+    const def = DOCK_UPGRADE_MAP[id];
+    if (!def) return;
+    const cur = this.dockUpgrades[id] || 0;
+    const cost = getUpgradeCost(def, cur);
+    if (cur >= def.maxLevel || this.cash < cost) return;
+    this.cash -= cost;
+    this.dockUpgrades[id] = cur + 1;
+    this.envProps.updateDockTier(
+      this.dockUpgrades.lighthouseBeacon,
+      this.dockUpgrades.solarArray,
+      this.dockUpgrades.compactorCrane,
+    );
+    soundEngine.playRelic();
+    this.onToast({
+      title: `${def.name} Lv ${cur + 1}!`,
+      subtitle: 'Harbor Recycling Dock upgraded!',
+      tone: 'emerald',
+    });
+    this.saveGame();
+    this.emitStats();
   }
 
   public getEffectiveSpeed(): number {
@@ -1069,6 +1192,7 @@ export class OceanScene {
       this.currentZone += 1;
       this.syncRenderedZones();
       this.rebuildZoneBuoys();
+      this.seaHazards.reset(getZoneBounds(this.currentZone).outerRadius);
       this.clearedPctCache = this.field.getZoneClearedPct(this.currentZone);
       soundEngine.playRelic();
       this.onToast({
@@ -1291,18 +1415,23 @@ export class OceanScene {
     }
     const kg = this.holdKg;
     const price = this.getEffectivePricePerKg();
-    const earned = kg * price;
+    const lighthouseBonus = (this.dockUpgrades.lighthouseBeacon || 0) * 12;
+    const avgRareMult = kg > 0 ? 1 + this.holdBonusKg / kg : 1;
+    const earned = kg * price * avgRareMult * this.feverMult + lighthouseBonus;
 
     this.holdKg = 0;
+    this.holdBonusKg = 0;
     this.cash += earned;
     this.totalEarned += earned;
     this.totalKgRecycled += kg;
+    this.boostFever(0.28);
+    this.advanceContract('recycle', kg);
     this.grantXp(kg * 3.0);
 
     soundEngine.playRecycle();
     this.onToast({
       title: `Recycled ${kg.toFixed(1)} kg Salvage`,
-      subtitle: `+$${earned.toFixed(2)} at $${price.toFixed(2)}/kg`,
+      subtitle: `+$${earned.toFixed(2)} (x${this.feverMult.toFixed(2)} Fever)`,
       tone: 'emerald',
     });
     this.checkZoneCompletion();
@@ -1384,6 +1513,10 @@ export class OceanScene {
       const next: PovMode =
         this.povMode === 'third' ? 'first' : this.povMode === 'first' ? 'second' : 'third';
       this.setPovMode(next);
+      return;
+    }
+    if (e.code === 'KeyC') {
+      this.cycleCaptain();
       return;
     }
     if (e.code === 'Digit1') {
@@ -1553,6 +1686,7 @@ export class OceanScene {
     this.relicMeshes.clear();
     this.boatRig.dispose();
     this.drone.dispose();
+    this.seaHazards.dispose();
     this.envProps?.dispose();
     this.sunLight?.dispose();
     this.renderer.dispose();
@@ -1583,8 +1717,60 @@ export class OceanScene {
 
     if (active) {
       this.updateTimers(dt);
+      this.updateContracts(dt);
       this.updateRelics(dt, elapsed);
       this.updateSkimming(dt);
+      this.seaHazards.update(dt, elapsed, {
+        active,
+        hazardsEnabled: this.currentZone >= 2 || this.clearedPctCache >= 12,
+        zoneRadius: getZoneBounds(this.currentZone).outerRadius,
+        boatX: this.boatPos.x,
+        boatZ: this.boatPos.z,
+        skimRadius: this.getEffectiveRadius(),
+        onSlickSpawned: () => {
+          soundEngine.playRelic();
+          this.onToast({
+            title: 'OIL SLICK DETECTED!',
+            subtitle: 'Sail & skim over the dark slick barrel to disperse it for cash!',
+            tone: 'amber',
+          });
+        },
+        onSlickCleared: (sx, sz) => {
+          const reward = 32 * this.currentZone;
+          this.cash += reward;
+          this.totalEarned += reward;
+          this.grantXp(18);
+          this.boostFever(0.38);
+          this.camTrauma = Math.min(1, this.camTrauma + 0.35);
+          soundEngine.playRecycle();
+          this.spawnParticles(sx, sz, 8, 0x38bdf8);
+          this.onToast({
+            title: `OIL SLICK DISPERSED! +$${reward}`,
+            subtitle: '+18 XP & Ocean Fever boosted!',
+            tone: 'emerald',
+          });
+          this.checkZoneCompletion();
+        },
+        onWhirlpoolCaught: () => {
+          const drop = Math.min(this.holdKg, 0.7);
+          this.holdKg = Math.max(0, this.holdKg - drop);
+          this.feverMult = 1.0;
+          this.feverTimer = 0;
+          this.camTrauma = Math.min(1, this.camTrauma + 0.6);
+          const dx = this.boatPos.x - this.seaHazards.whirlX;
+          const dz = this.boatPos.z - this.seaHazards.whirlZ;
+          const len = Math.hypot(dx, dz) || 1;
+          this.boatPos.x += (dx / len) * 3.2;
+          this.boatPos.z += (dz / len) * 3.2;
+          soundEngine.playOverdrive();
+          this.spawnParticles(this.boatPos.x, this.boatPos.z, 8, 0xf43f5e);
+          this.onToast({
+            title: 'CAUGHT IN WHIRLPOOL EYE!',
+            subtitle: 'Spun clear! Lost Fever multiplier & spilled cargo.',
+            tone: 'rose',
+          });
+        },
+      });
       if (this.hasDrone) this.updateDrone(dt, elapsed);
     }
     this.updateBoatMovement(dt);
@@ -1620,9 +1806,110 @@ export class OceanScene {
     this.renderer.render(this.scene, this.camera);
   };
 
+  private boostFever(delta: number) {
+    this.feverTimer = 10.0;
+    this.feverMult = Math.min(3.0, Math.round((this.feverMult + delta) * 100) / 100);
+  }
+
+  private rollNewContract() {
+    this.contractCounter += 1;
+    const roll = this.contractCounter % 3;
+    const craneMult = 1 + (this.dockUpgrades.compactorCrane || 0) * 0.22;
+    const scale = (1 + (this.currentZone - 1) * 0.38) * craneMult;
+    if (roll === 1) {
+      const tgtKg = Math.round((12 + this.currentZone * 5) * 10) / 10;
+      this.activeContract = {
+        id: `mc_${this.contractCounter}`,
+        kind: 'skim',
+        title: `Harbor Cleanup: Skim ${tgtKg} kg Salvage`,
+        progress: 0,
+        target: tgtKg,
+        timeRemaining: 50,
+        rewardCash: Math.round(60 * scale),
+        rewardXp: 25,
+      };
+    } else if (roll === 2) {
+      const tgtRec = Math.round((10 + this.currentZone * 4) * 10) / 10;
+      this.activeContract = {
+        id: `mc_${this.contractCounter}`,
+        kind: 'recycle',
+        title: `Dock Quota: Recycle ${tgtRec} kg at Dock`,
+        progress: 0,
+        target: tgtRec,
+        timeRemaining: 58,
+        rewardCash: Math.round(80 * scale),
+        rewardXp: 30,
+      };
+    } else {
+      const tgtCombo = Math.min(12, 5 + Math.floor(this.currentZone / 2));
+      this.activeContract = {
+        id: `mc_${this.contractCounter}`,
+        kind: 'combo',
+        title: `Streak Surge: Reach ${tgtCombo}x Skim Combo`,
+        progress: 0,
+        target: tgtCombo,
+        timeRemaining: 45,
+        rewardCash: Math.round(65 * scale),
+        rewardXp: 28,
+      };
+    }
+  }
+
+  private advanceContract(kind: 'skim' | 'recycle' | 'combo', amount: number) {
+    if (!this.activeContract || this.activeContract.kind !== kind) return;
+    if (kind === 'combo') {
+      this.activeContract.progress = Math.max(this.activeContract.progress, amount);
+    } else {
+      this.activeContract.progress = Math.min(
+        this.activeContract.target,
+        Math.round((this.activeContract.progress + amount) * 10) / 10,
+      );
+    }
+    if (this.activeContract.progress >= this.activeContract.target) {
+      const bonusCash = this.activeContract.rewardCash;
+      const bonusXp = this.activeContract.rewardXp;
+      this.cash += bonusCash;
+      this.totalEarned += bonusCash;
+      this.grantXp(bonusXp);
+      this.boostFever(0.42);
+      soundEngine.playRelic();
+      this.onToast({
+        title: `MARITIME CONTRACT DONE! +$${bonusCash}`,
+        subtitle: `+${bonusXp} XP & Fever x${this.feverMult.toFixed(2)}`,
+        tone: 'emerald',
+      });
+      this.activeContract = null;
+      this.contractCooldown = 4.5;
+      this.checkZoneCompletion();
+    }
+  }
+
+  private updateContracts(dt: number) {
+    if (this.activeContract) {
+      this.activeContract.timeRemaining -= dt;
+      if (this.activeContract.timeRemaining <= 0) {
+        this.activeContract = null;
+        this.contractCooldown = 4.5;
+      }
+    } else {
+      this.contractCooldown -= dt;
+      if (this.contractCooldown <= 0) {
+        this.rollNewContract();
+      }
+    }
+  }
+
   private updateTimers(dt: number) {
     if (this.overdriveActive > 0) this.overdriveActive = Math.max(0, this.overdriveActive - dt);
     if (this.overdriveCooldown > 0) this.overdriveCooldown = Math.max(0, this.overdriveCooldown - dt);
+    if (this.camTrauma > 0) this.camTrauma = Math.max(0, this.camTrauma - dt * 2.6);
+    if (this.feverTimer > 0) {
+      this.feverTimer -= dt;
+      if (this.feverTimer <= 0) {
+        this.feverTimer = 0;
+        this.feverMult = 1.0;
+      }
+    }
     if (this.skimComboTimer > 0) {
       this.skimComboTimer -= dt;
       if (this.skimComboTimer <= 0) {
@@ -1681,7 +1968,7 @@ export class OceanScene {
       turnRate = diff;
       this.boatYaw += diff * (1 - Math.exp(-8 * dt));
 
-      const spd = this.getEffectiveSpeed() * (boost ? 1.45 : 1.0);
+      const spd = this.getEffectiveSpeed() * (boost ? 1.45 : 1.0) * (this.seaHazards.boostRimActive ? 1.4 : 1.0);
       this.boatPos.x += move.x * spd * dt;
       this.boatPos.z += move.z * spd * dt;
 
@@ -1752,7 +2039,10 @@ export class OceanScene {
 
     this.camPosSmooth.lerp(desiredPos, alpha);
     this.camLookSmooth.lerp(desiredLook, alpha);
-    this.camera.position.copy(this.camPosSmooth);
+    const shake = this.camTrauma * this.camTrauma * 0.25;
+    const jx = shake > 0.002 ? Math.sin(performance.now() * 0.05) * shake : 0;
+    const jy = shake > 0.002 ? Math.cos(performance.now() * 0.067) * shake * 0.8 : 0;
+    this.camera.position.set(this.camPosSmooth.x + jx, this.camPosSmooth.y + jy, this.camPosSmooth.z);
     this.camera.lookAt(this.camLookSmooth);
     this.skyMesh.position.set(this.camera.position.x, 0, this.camera.position.z);
     this.camera.updateMatrixWorld();
@@ -1789,7 +2079,7 @@ export class OceanScene {
     const comboMult = 1 + Math.min(0.4, Math.max(0, this.skimCombo - 1) * 0.04);
     const budget = Math.min(this.getEffectiveSkimRate() * comboMult * dt, maxRaw);
 
-    const { kgSkimmed, changedByZone } = this.field.skimAt(
+    const { kgSkimmed, weightedValueMult, collectedRareTiers, changedByZone } = this.field.skimAt(
       this.currentZone,
       this.boatPos.x,
       this.boatPos.z,
@@ -1808,11 +2098,40 @@ export class OceanScene {
         this.skimComboTickTimer -= 0.4;
         if (this.skimCombo < 12) this.skimCombo += 1;
       }
+      this.advanceContract('combo', this.skimCombo);
+      this.advanceContract('skim', kgSkimmed);
+      this.boostFever(Math.min(0.18, kgSkimmed * 0.03));
 
       const autoKg = kgSkimmed * autoRatio;
-      this.holdKg = Math.min(cap, this.holdKg + (kgSkimmed - autoKg));
+      const holdAdd = kgSkimmed - autoKg;
+      this.holdKg = Math.min(cap, this.holdKg + holdAdd);
+      if (weightedValueMult > 1.001) {
+        this.holdBonusKg += holdAdd * (weightedValueMult - 1.0);
+      }
+
+      for (const rt of collectedRareTiers) {
+        if (rt === 1) {
+          this.boostFever(0.32);
+          this.camTrauma = Math.min(1, this.camTrauma + 0.16);
+          this.onToast({
+            title: '✨ GOLDEN AMBERGRIS BUOY!',
+            subtitle: 'High-value luxury salvage (3.2x Cash at Dock)!',
+            tone: 'amber',
+          });
+        } else if (rt === 2) {
+          this.grantXp(15);
+          this.overdriveCooldown = Math.max(0, this.overdriveCooldown - 6);
+          this.boostFever(0.26);
+          this.onToast({
+            title: '🩵 BIO-CORAL RECOVERY POD!',
+            subtitle: '+15 XP & -6s Turbine Overdrive cooldown!',
+            tone: 'cyan',
+          });
+        }
+      }
+
       if (autoKg > 0) {
-        const earned = autoKg * this.getEffectivePricePerKg();
+        const earned = autoKg * this.getEffectivePricePerKg() * weightedValueMult * this.feverMult;
         this.cash += earned;
         this.totalEarned += earned;
         this.totalKgRecycled += autoKg;
@@ -1919,6 +2238,7 @@ export class OceanScene {
 
   private updateEnvironment(dt: number, elapsed: number) {
     this.envProps.radarSpinner.rotation.y += dt * 1.4;
+    this.envProps.lighthouseBeacon.rotation.y += dt * 1.1;
     this.envProps.clouds.position.x = Math.sin(elapsed * 0.025) * 20;
     (this.envProps.dockRing.material as THREE.MeshBasicMaterial).opacity =
       0.4 + Math.sin(elapsed * 3) * 0.18;
@@ -2069,9 +2389,11 @@ export class OceanScene {
       xp: this.xp,
       xpToNext: xpNeededForLevel(this.level),
       skillPoints: this.skillPoints,
+      captainId: this.captainId,
       equippedVessel: this.equippedVessel,
       unlockedVessels: Array.from(this.unlockedVessels),
       upgrades: { ...this.upgrades },
+      dockUpgrades: { ...this.dockUpgrades },
       hasDrone: this.hasDrone,
       droneUpgrades: { ...this.droneUpgrades },
       droneStateLabel: this.drone.getStateLabel(),
@@ -2083,6 +2405,21 @@ export class OceanScene {
       nearRelicDistance: nearestRelic,
       overdriveActive: this.overdriveActive,
       overdriveCooldown: this.overdriveCooldown,
+      feverMult: this.feverMult,
+      feverRemaining: this.feverTimer,
+      activeOilSlicks: this.seaHazards.oilSlicks.length,
+      whirlpoolDistance: this.seaHazards.whirlpoolDistance,
+      activeContract: this.activeContract
+        ? {
+            id: this.activeContract.id,
+            title: this.activeContract.title,
+            progress: this.activeContract.progress,
+            target: this.activeContract.target,
+            timeRemaining: this.activeContract.timeRemaining,
+            rewardCash: this.activeContract.rewardCash,
+            rewardXp: this.activeContract.rewardXp,
+          }
+        : null,
       isPlaying: this.isActivePlay(),
       isTouchDevice: this.isTouchDevice,
       povMode: this.povMode,

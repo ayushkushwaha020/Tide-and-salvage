@@ -1,5 +1,25 @@
 export type PovMode = 'first' | 'second' | 'third';
 
+export type CaptainId =
+  | 'coastal_skipper'
+  | 'deep_diver'
+  | 'reef_scientist'
+  | 'crimson_corsair';
+
+export interface CaptainDef {
+  id: CaptainId;
+  name: string;
+  tagline: string;
+  coatColor: number;
+  shirtColor: number;
+  pantsColor: number;
+  hatColor: number;
+  accentColor: number;
+  skinColor: number;
+  swatchHex: string;
+  headStyle: 'souwester' | 'helmet' | 'cap' | 'tricorn';
+}
+
 export type VesselId =
   | 'skiff'
   | 'catamaran'
@@ -20,10 +40,21 @@ export interface VesselDef {
 }
 
 export type UpgradeId = 'hold' | 'boom' | 'turbine' | 'recycle' | 'engine';
+export type DockUpgradeId = 'lighthouseBeacon' | 'solarArray' | 'compactorCrane';
 export type DroneUpgradeId = 'droneSpeed' | 'droneHold' | 'droneBonus';
 
 export interface UpgradeDef {
   id: UpgradeId;
+  name: string;
+  description: string;
+  baseCost: number;
+  costScale: number;
+  maxLevel: number;
+  unitLabel: (level: number) => string;
+}
+
+export interface DockUpgradeDef {
+  id: DockUpgradeId;
   name: string;
   description: string;
   baseCost: number;
@@ -40,6 +71,18 @@ export interface DroneUpgradeDef {
   costScale: number;
   maxLevel: number;
   unitLabel: (level: number) => string;
+}
+
+export type DebrisTier = 0 | 1 | 2;
+
+export interface MaritimeContractSnapshot {
+  id: string;
+  title: string;
+  progress: number;
+  target: number;
+  timeRemaining: number;
+  rewardCash: number;
+  rewardXp: number;
 }
 
 export type SkillBranch = 'skimmer' | 'logistics' | 'reef' | 'navigation';
@@ -96,9 +139,11 @@ export interface GameStatsSnapshot {
   xp: number;
   xpToNext: number;
   skillPoints: number;
+  captainId: CaptainId;
   equippedVessel: VesselId;
   unlockedVessels: VesselId[];
   upgrades: Record<UpgradeId, number>;
+  dockUpgrades: Record<DockUpgradeId, number>;
   hasDrone: boolean;
   droneUpgrades: Record<DroneUpgradeId, number>;
   droneStateLabel: string;
@@ -110,6 +155,11 @@ export interface GameStatsSnapshot {
   nearRelicDistance: number | null;
   overdriveActive: number;
   overdriveCooldown: number;
+  feverMult: number;
+  feverRemaining: number;
+  activeOilSlicks: number;
+  whirlpoolDistance: number | null;
+  activeContract: MaritimeContractSnapshot | null;
   isPlaying: boolean;
   isTouchDevice: boolean;
   povMode: PovMode;

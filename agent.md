@@ -14,7 +14,7 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `11`
+- **Total Commits:** `13`
 - **Recorded History:**
   1. `6338d60` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Tide & Salvage 3D ocean skimmer game` (`31` files, `8,039` insertions)
   2. `57f45dc` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: polish Tide & Salvage with caustics, coral bloom, combo, dock LED board, radar, and Vitest suite` (`11` files, `670` insertions)
@@ -26,7 +26,9 @@
   8. `f25355b` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: add Minecraft oak boat, sculpted hub fish, ocean shader, and [B]/[J]/[M] HUD labels`
   9. `3dfbd59` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: refine fish silhouette with streamlined body and pectoral/tail fins`
   10. `ff670f2` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: auto-clear all debris in completed zones on load and zone unlock`
-  11. `HEAD` (`fix: resolve full Council of Critiques audit across WebGL, gameplay, UI/a11y, and tests`) | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Fixed motorized bow-cone orientation, `skiff` orphaned materials & oar dip, world-space Fresnel/sun sparkles & pre-tonemapping ocean shader, seamless water/bump textures, camera-centered sky dome, pre-allocated particle pool, post-reload `checkZoneCompletion()`, outer-zone `relocateDebris` clamp, `getLocalDebrisAt` zero-filter, scaling zone unlock cost, ocean-wide `reef_sanctuary`, spread relics, `SkimmerDrone` eco-bounty dwell, modal focus-trap + 44px buttons + tab ARIA + reactive touch detection, Toast/Pause/Radar overlap fixes, HSTS header, and `11/11` Vitest suite
+  11. `4968b22` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: resolve full Council of Critiques audit across WebGL, gameplay, UI/a11y, and tests`
+  12. `d108099` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `docs: add README.md with live Render game link`
+  13. `HEAD` (`feat: add 4 switchable captains, harbor lighthouse & dock upgrades, rare salvage, whirlpool/oil hazards, contracts & fever`) | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Added 4 live-switchable deck Captain characters (`Coastal Skipper`, `Abyssal Diver`, `Marine Ranger`, `Storm Buccaneer`) on `SalvageBoatRig`, 3D Harbor Lighthouse & Dockyard upgrades (`lighthouseBeacon`, `solarArray`, `compactorCrane`), Golden Ambergris & Bio-Coral rare salvage, `SeaHazardManager` (Oil Slicks & Whirlpool eye hazard / rim boost), timed Maritime Contracts + `1x–3x` Fever Multiplier, and camera shake
 
 ---
 
@@ -50,6 +52,7 @@ npm run build
 - `src/engine/OceanScene.ts` (`OceanScene`) — Three.js loop, 3-zone instanced debris window (`[prev, current, next]`), boat steering, auto-skimming, water-clarity color transition, texel-snapped shadows, `webglcontextlost` recovery, and validated `localStorage` persistence (`tide_and_salvage_v1`).
 - `src/engine/oceanField.ts` (`OceanDebrisField`) — 15 concentric ocean zones with 2D spatial bucket grid (`O(1)` skim & relic checks).
 - `src/engine/boatAndProps.ts` (`SalvageBoatRig`, `buildOceanEnvironment`) — 5 vessel tiers, floating dock, instanced atoll islands, clouds, and animated reef fish schools.
+- `src/engine/seaHazard.ts` (`SeaHazardManager`) — Swirl Whirlpool vortex hazard (eye stun/spill vs rim boost) and dispersible Oil Slick barrels.
 - `src/engine/SkimmerDrone.ts` (`SkimmerDrone`) — Autonomous hydrofoil cargo drone with persisted shuttle state.
 - `src/audio/soundEngine.ts` (`soundEngine`) — Zero-dependency Web Audio synthesizer.
 - `src/components/` — `ErrorBoundary.tsx`, `HUD.tsx`, `MobileControls.tsx`, `ShopModal.tsx`, `JournalModal.tsx`, `ToastFeed.tsx`.

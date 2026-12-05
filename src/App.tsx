@@ -7,6 +7,8 @@ import { ShopModal } from './components/ShopModal';
 import { ToastFeed } from './components/ToastFeed';
 import { OceanScene } from './engine/OceanScene';
 import {
+  CaptainId,
+  DockUpgradeId,
   DroneUpgradeId,
   GameStatsSnapshot,
   PovMode,
@@ -33,9 +35,11 @@ const INITIAL_STATS: GameStatsSnapshot = {
   xp: 0,
   xpToNext: 40,
   skillPoints: 0,
+  captainId: 'coastal_skipper',
   equippedVessel: 'skiff',
   unlockedVessels: ['skiff'],
   upgrades: { hold: 0, boom: 0, turbine: 0, recycle: 0, engine: 0 },
+  dockUpgrades: { lighthouseBeacon: 0, solarArray: 0, compactorCrane: 0 },
   hasDrone: false,
   droneUpgrades: { droneSpeed: 0, droneHold: 0, droneBonus: 0 },
   droneStateLabel: 'Standby at Dock',
@@ -47,6 +51,11 @@ const INITIAL_STATS: GameStatsSnapshot = {
   nearRelicDistance: null,
   overdriveActive: 0,
   overdriveCooldown: 0,
+  feverMult: 1.0,
+  feverRemaining: 0,
+  activeOilSlicks: 0,
+  whirlpoolDistance: null,
+  activeContract: null,
   isPlaying: false,
   isTouchDevice:
     typeof window !== 'undefined' &&
@@ -299,6 +308,7 @@ export function App() {
         onTriggerOverdrive={() => sceneRef.current?.triggerOverdrive()}
         onResetSector={() => sceneRef.current?.resetSave()}
         onSetPov={(m: PovMode) => sceneRef.current?.setPovMode(m)}
+        onCycleCaptain={() => sceneRef.current?.cycleCaptain()}
       />
 
       <ToastFeed toasts={toasts} />
@@ -307,8 +317,10 @@ export function App() {
         <ShopModal
           stats={{ ...stats, isTouchDevice: liveTouchDevice }}
           onClose={() => setModal(null)}
+          onSelectCaptain={(id: CaptainId) => sceneRef.current?.setCaptain(id)}
           onBuyOrEquipVessel={(id: VesselId) => sceneRef.current?.buyOrEquipVessel(id)}
           onBuyUpgrade={(id: UpgradeId) => sceneRef.current?.buyUpgrade(id)}
+          onBuyDockUpgrade={(id: DockUpgradeId) => sceneRef.current?.buyDockUpgrade(id)}
           onBuyDrone={() => sceneRef.current?.buyDrone()}
           onBuyDroneUpgrade={(id: DroneUpgradeId) => sceneRef.current?.buyDroneUpgrade(id)}
         />

@@ -1,5 +1,5 @@
-import { RELICS, TOTAL_ZONES } from '../data/gameData';
-import { RelicInstance } from '../types/game';
+import { DEBRIS_TIER_META, RELICS, TOTAL_ZONES } from '../data/gameData';
+import { DebrisTier, RelicInstance } from '../types/game';
 
 export const DOCK_POS = { x: 0, z: 0 };
 export const DOCK_CLEAR_RADIUS = 9.0;
@@ -36,6 +36,7 @@ export interface ZoneFieldData {
   yaw: Float32Array;
   phase: Float32Array;
   kind: Uint8Array; // 0=plastic, 1=drum, 2=crate
+  tier: Uint8Array; // 0=normal, 1=golden ambergris, 2=bio-coral pod
   initialMass: Float32Array;
   mass: Float32Array;
   totalInitialMass: number;
@@ -66,7 +67,15 @@ export class OceanDebrisField {
     const area = Math.PI * (outerRadius * outerRadius - innerRadius * innerRadius);
     const step = Math.max(1.8, Math.sqrt(area / targetCount));
 
-    const items: { x: number; z: number; yaw: number; phase: number; kind: number; init: number }[] = [];
+    const items: {
+      x: number;
+      z: number;
+      yaw: number;
+      phase: number;
+      kind: number;
+      tier: DebrisTier;
+      init: number;
+    }[] = [];
     const steps = Math.ceil((outerRadius * 2) / step);
     for (let gz = 0; gz < steps; gz++) {
       for (let gx = 0; gx < steps; gx++) {
@@ -78,6 +87,7 @@ export class OceanDebrisField {
         const hash = Math.sin((gx + zone * 29) * 12.9898 + (gz + zone * 19) * 78.233) * 43758.5453;
         const f1 = hash - Math.floor(hash);
         const f2 = hash * 1.61 - Math.floor(hash * 1.61);
+        const f3 = hash * 2.43 - Math.floor(hash * 2.43);
 
         const wx = bx + (f1 - 0.5) * step * 0.48;
         const wz = bz + (f2 - 0.5) * step * 0.48;
@@ -86,7 +96,15 @@ export class OceanDebrisField {
 
         const kindRoll = f2;
         const kind = kindRoll > 0.82 ? 2 : kindRoll > 0.55 ? 1 : 0;
-        const init = (kind === 2 ? 1.5 : kind === 1 ? 1.2 : 0.9) * (1 + (zone - 1) * 0.05);
+        let tier: DebrisTier = 0;
+        if (items.length >= 8) {
+          if (f3 > 0.942) tier = 1; // Golden Ambergris (~5.8%)
+          else if (f3 > 0.892) tier = 2; // Bio-Coral Pod (~5.0%)
+        }
+        const init =
+          (kind === 2 ? 1.5 : kind === 1 ? 1.2 : 0.9) *
+          (1 + (zone - 1) * 0.05) *
+          (tier === 1 ? 1.15 : 1.0);
 
         items.push({
           x: wx,
@@ -94,6 +112,7 @@ export class OceanDebrisField {
           yaw: f1 * Math.PI * 2,
           phase: f2 * Math.PI * 2,
           kind,
+          tier,
           init,
         });
       }
@@ -105,6 +124,7 @@ export class OceanDebrisField {
     const yaw = new Float32Array(count);
     const phase = new Float32Array(count);
     const kind = new Uint8Array(count);
+    const tier = new Uint8Array(count);
     const initialMass = new Float32Array(count);
     const mass = new Float32Array(count);
     const spatialBuckets = new Map<number, number[]>();
@@ -119,6 +139,7 @@ export class OceanDebrisField {
       yaw[i] = it.yaw;
       phase[i] = it.phase;
       kind[i] = it.kind;
+      tier[i] = it.tier;
       initialMass[i] = it.init;
       const sv = useSaved ? saved[i] : it.init;
       mass[i] =
@@ -144,6 +165,7 @@ export class OceanDebrisField {
       yaw,
       phase,
       kind,
+      tier,
       initialMass,
       mass,
       totalInitialMass,
@@ -274,10 +296,18 @@ export class OceanDebrisField {
     wz: number,
     radius: number,
     kgBudget: number,
-  ): { kgSkimmed: number; changedByZone: Map<number, number[]> } {
+  ): {
+    kgSkimmed: number;
+    weightedValueMult: number;
+    collectedRareTiers: DebrisTier[];
+    changedByZone: Map<number, number[]>;
+  } {
     const changedByZone = this._changedByZone;
     changedByZone.clear();
-    if (kgBudget <= 0) return { kgSkimmed: 0, changedByZone };
+    const collectedRareTiers: DebrisTier[] = [];
+    if (kgBudget <= 0) {
+      return { kgSkimmed: 0, weightedValueMult: 1, collectedRareTiers, changedByZone };
+    }
 
     const minCx = Math.floor((wx - radius) / CELL_SIZE);
     const maxCx = Math.floor((wx + radius) / CELL_SIZE);
@@ -308,11 +338,14 @@ export class OceanDebrisField {
       }
     }
 
-    if (candidates.length === 0) return { kgSkimmed: 0, changedByZone };
+    if (candidates.length === 0) {
+      return { kgSkimmed: 0, weightedValueMult: 1, collectedRareTiers, changedByZone };
+    }
     candidates.sort((a, b) => a.dist - b.dist);
 
     let remBudget = kgBudget;
     let totalKg = 0;
+    let weightedSum = 0;
 
     for (const c of candidates) {
       if (remBudget <= 0.0001) break;
@@ -321,11 +354,18 @@ export class OceanDebrisField {
       const maxUnits = remBudget / data.kgPerUnit;
       const take = Math.min(cur, maxUnits);
       if (take > 0) {
-        const actualTake = cur - take < 0.05 ? cur : take;
+        const clearedNow = cur - take < 0.05;
+        const actualTake = clearedNow ? cur : take;
         data.mass[c.idx] = cur - actualTake;
         const kg = actualTake * data.kgPerUnit;
+        const dTier = data.tier[c.idx] as DebrisTier;
         totalKg += kg;
+        weightedSum += kg * DEBRIS_TIER_META[dTier].valueMult;
         remBudget -= kg;
+
+        if (clearedNow && dTier !== 0) {
+          collectedRareTiers.push(dTier);
+        }
 
         let list = changedByZone.get(c.zone);
         if (!list) {
@@ -336,7 +376,12 @@ export class OceanDebrisField {
       }
     }
 
-    return { kgSkimmed: totalKg, changedByZone };
+    return {
+      kgSkimmed: totalKg,
+      weightedValueMult: totalKg > 0 ? weightedSum / totalKg : 1,
+      collectedRareTiers,
+      changedByZone,
+    };
   }
 }
 

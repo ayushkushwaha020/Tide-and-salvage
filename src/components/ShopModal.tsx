@@ -1,5 +1,7 @@
 import React, { useRef } from 'react';
 import {
+  CAPTAINS,
+  DOCK_UPGRADES,
   DRONE_PURCHASE_COST,
   DRONE_UPGRADES,
   getUpgradeCost,
@@ -7,14 +9,23 @@ import {
   VESSELS,
 } from '../data/gameData';
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
-import { DroneUpgradeId, GameStatsSnapshot, UpgradeId, VesselId } from '../types/game';
-import { Anchor, Bot, Check, Lock, Ship, Wrench, X } from 'lucide-react';
+import {
+  CaptainId,
+  DockUpgradeId,
+  DroneUpgradeId,
+  GameStatsSnapshot,
+  UpgradeId,
+  VesselId,
+} from '../types/game';
+import { Anchor, Bot, Check, Compass, Lock, Ship, User, Wrench, X } from 'lucide-react';
 
 interface ShopModalProps {
   stats: GameStatsSnapshot;
   onClose: () => void;
+  onSelectCaptain: (id: CaptainId) => void;
   onBuyOrEquipVessel: (id: VesselId) => void;
   onBuyUpgrade: (id: UpgradeId) => void;
+  onBuyDockUpgrade: (id: DockUpgradeId) => void;
   onBuyDrone: () => void;
   onBuyDroneUpgrade: (id: DroneUpgradeId) => void;
 }
@@ -22,8 +33,10 @@ interface ShopModalProps {
 export const ShopModal: React.FC<ShopModalProps> = ({
   stats,
   onClose,
+  onSelectCaptain,
   onBuyOrEquipVessel,
   onBuyUpgrade,
+  onBuyDockUpgrade,
   onBuyDrone,
   onBuyDroneUpgrade,
 }) => {
@@ -108,12 +121,53 @@ export const ShopModal: React.FC<ShopModalProps> = ({
         </div>
 
         <div className="touch-pan-y grid flex-1 grid-cols-1 gap-6 overflow-y-auto p-4 sm:p-6 lg:grid-cols-2">
-          <div>
-            <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-cyan-400">
-              <Ship className="h-4 w-4" />
-              Salvage Vessels
+          <div className="space-y-6">
+            <div>
+              <div className="mb-2.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-300">
+                <User className="h-4 w-4" />
+                Change Captain Character
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {CAPTAINS.map((cap) => {
+                  const active = stats.captainId === cap.id;
+                  return (
+                    <button
+                      type="button"
+                      key={cap.id}
+                      onClick={() => onSelectCaptain(cap.id)}
+                      className={`rounded-xl border p-2.5 text-left transition ${
+                        active
+                          ? 'border-cyan-400 bg-cyan-500/15'
+                          : 'border-slate-800 bg-slate-900/60 hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="h-3 w-3 rounded-full border border-white/40"
+                            style={{ backgroundColor: cap.swatchHex }}
+                          />
+                          <span className="text-xs font-bold text-slate-100">{cap.name}</span>
+                        </div>
+                        {active && (
+                          <span className="rounded bg-cyan-400 px-1.5 py-0.5 text-[9px] font-black text-slate-950">
+                            ACTIVE
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 line-clamp-2 text-[10px] text-slate-400">{cap.tagline}</p>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="space-y-2.5">
+
+            <div>
+              <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-cyan-400">
+                <Ship className="h-4 w-4" />
+                Salvage Vessels
+              </div>
+              <div className="space-y-2.5">
               {VESSELS.map((v) => {
                 const owned = stats.unlockedVessels.includes(v.id);
                 const equipped = stats.equippedVessel === v.id;
@@ -174,6 +228,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                   </div>
                 );
               })}
+              </div>
             </div>
           </div>
 
@@ -300,6 +355,54 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                         }`}
                       >
                         {isMax ? 'MAXED' : !stats.hasDrone ? 'Locked' : `$${cost.toLocaleString()}`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-300">
+                <Compass className="h-4 w-4" />
+                Harbor Dock &amp; Lighthouse Upgrades
+              </div>
+              <div className="space-y-2.5">
+                {DOCK_UPGRADES.map((up) => {
+                  const lvl = stats.dockUpgrades[up.id] || 0;
+                  const isMax = lvl >= up.maxLevel;
+                  const cost = getUpgradeCost(up, lvl);
+                  const canAfford = stats.cash >= cost && !isMax;
+                  return (
+                    <div
+                      key={up.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-slate-100">{up.name}</span>
+                          <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-amber-300">
+                            Lv {lvl}/{up.maxLevel}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-400">{up.description}</p>
+                        <div className="mt-1 text-[11px] text-amber-300">
+                          Current: <span className="font-semibold">{up.unitLabel(lvl)}</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onBuyDockUpgrade(up.id)}
+                        disabled={!canAfford}
+                        className={`min-h-[44px] shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                          isMax
+                            ? 'border border-amber-500/30 bg-slate-800 text-amber-400 cursor-default'
+                            : canAfford
+                              ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                              : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                        }`}
+                      >
+                        {isMax ? 'MAXED' : `$${cost.toLocaleString()}`}
                       </button>
                     </div>
                   );

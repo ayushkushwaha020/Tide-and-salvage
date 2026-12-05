@@ -1,5 +1,5 @@
 import React from 'react';
-import { VESSEL_MAP } from '../data/gameData';
+import { CAPTAIN_MAP, VESSEL_MAP } from '../data/gameData';
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import { GameStatsSnapshot, PovMode } from '../types/game';
 import {
@@ -16,6 +16,7 @@ import {
   Play,
   Plus,
   RotateCcw,
+  User,
   Volume2,
   VolumeX,
   Waves,
@@ -40,6 +41,7 @@ interface HUDProps {
   onTriggerOverdrive: () => void;
   onResetSector: () => void;
   onSetPov: (mode: PovMode) => void;
+  onCycleCaptain: () => void;
 }
 
 export const HUD: React.FC<HUDProps> = ({
@@ -60,6 +62,7 @@ export const HUD: React.FC<HUDProps> = ({
   onTriggerOverdrive,
   onResetSector,
   onSetPov,
+  onCycleCaptain,
 }) => {
   const vessel = VESSEL_MAP[stats.equippedVessel];
   const holdPct = Math.min(100, (stats.holdKg / Math.max(0.1, stats.holdCapacity)) * 100);
@@ -112,6 +115,11 @@ export const HUD: React.FC<HUDProps> = ({
             {stats.skimCombo >= 2 && (
               <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-black text-amber-300">
                 {stats.skimCombo}x
+              </span>
+            )}
+            {stats.feverMult > 1.01 && (
+              <span className="rounded-full bg-yellow-400/20 px-2 py-0.5 text-[10px] font-black text-yellow-300">
+                FEVER x{stats.feverMult.toFixed(2)}
               </span>
             )}
           </div>
@@ -206,6 +214,19 @@ export const HUD: React.FC<HUDProps> = ({
               </div>
             </>
           )}
+
+          <div className="flex flex-col items-center">
+            <button
+              type="button"
+              onClick={onCycleCaptain}
+              title="Switch Captain (C)"
+              aria-label="Switch Captain Character"
+              className="flex min-h-[38px] items-center gap-1 rounded-full border border-slate-700/70 bg-slate-950/65 px-2.5 py-1.5 text-[11px] font-bold text-amber-300 shadow-lg backdrop-blur-md hover:border-amber-400"
+            >
+              <User className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{CAPTAIN_MAP[stats.captainId].name}</span>
+            </button>
+          </div>
 
           <div className="flex flex-col items-center">
             <button
@@ -488,12 +509,57 @@ export const HUD: React.FC<HUDProps> = ({
               </div>
               <div className="rounded-lg bg-slate-900/90 px-2.5 py-1.5">
                 <span className="font-bold text-amber-300">
-                  {stats.isTouchDevice ? 'Top Buttons' : 'B / J / Q / M'}
+                  {stats.isTouchDevice ? 'Top Buttons' : 'B / J / Q / C'}
                 </span>{' '}
-                — Shop / Skills / Boost / Mute
+                — Shop / Skills / Boost / Captain
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Maritime Contracts & Ocean Hazard Alerts */}
+      {stats.isPlaying && !modalOpen && (
+        <div className="pointer-events-none fixed top-16 left-2.5 z-20 flex flex-col gap-1.5 sm:left-3">
+          {stats.activeContract && (
+            <div className="w-60 rounded-xl border border-cyan-500/40 bg-slate-950/75 px-3 py-2 shadow-lg backdrop-blur-md">
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+                <span>Order • +${stats.activeContract.rewardCash}</span>
+                <span className="text-slate-300">{Math.ceil(stats.activeContract.timeRemaining)}s</span>
+              </div>
+              <div className="mt-0.5 text-xs font-semibold text-slate-100">
+                {stats.activeContract.title}
+              </div>
+              <div className="mt-1 flex items-center gap-2">
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className="h-full rounded-full bg-cyan-400 transition-all"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        (stats.activeContract.progress / Math.max(1, stats.activeContract.target)) * 100,
+                      )}%`,
+                    }}
+                  />
+                </div>
+                <span className="text-[10px] font-bold text-cyan-200">
+                  {stats.activeContract.progress}/{stats.activeContract.target}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {stats.activeOilSlicks > 0 && (
+            <div className="w-fit animate-pulse rounded-lg border border-orange-400/60 bg-orange-950/85 px-2.5 py-1 text-[11px] font-bold text-orange-200 shadow-lg backdrop-blur-md">
+              OIL SLICK ({stats.activeOilSlicks}) — Skim Over Barrel for Bonus!
+            </div>
+          )}
+
+          {stats.whirlpoolDistance !== null && (
+            <div className="w-fit rounded-lg border border-rose-500/70 bg-rose-950/85 px-2.5 py-1 text-[11px] font-bold text-rose-200 shadow-lg backdrop-blur-md">
+              WHIRLPOOL NEARBY ({stats.whirlpoolDistance.toFixed(1)}m) — Graze Outer Rim!
+            </div>
+          )}
         </div>
       )}
 

@@ -1,4 +1,9 @@
 import {
+  CaptainDef,
+  CaptainId,
+  DebrisTier,
+  DockUpgradeDef,
+  DockUpgradeId,
   DroneUpgradeDef,
   DroneUpgradeId,
   RelicDef,
@@ -10,10 +15,120 @@ import {
   VesselId,
 } from '../types/game';
 
+export const CAPTAINS: CaptainDef[] = [
+  {
+    id: 'coastal_skipper',
+    name: 'Coastal Skipper',
+    tagline: 'Yellow rain slicker, navy oilskins & classic harbor sou-wester.',
+    coatColor: 0xeab308,
+    shirtColor: 0xf8fafc,
+    pantsColor: 0x1e3a5f,
+    hatColor: 0xca8a04,
+    accentColor: 0x0284c7,
+    skinColor: 0xf2c1a0,
+    swatchHex: '#eab308',
+    headStyle: 'souwester',
+  },
+  {
+    id: 'deep_diver',
+    name: 'Abyssal Diver',
+    tagline: 'Brass copper dive helmet with cyan visor & heavy neoprene suit.',
+    coatColor: 0xea580c,
+    shirtColor: 0x22d3ee,
+    pantsColor: 0x1e293b,
+    hatColor: 0xd97706,
+    accentColor: 0x22d3ee,
+    skinColor: 0xe2a885,
+    swatchHex: '#f97316',
+    headStyle: 'helmet',
+  },
+  {
+    id: 'reef_scientist',
+    name: 'Marine Ranger',
+    tagline: 'Coral-teal field vest, crisp captain cap & polaroid sea shades.',
+    coatColor: 0x0d9488,
+    shirtColor: 0xfef3c7,
+    pantsColor: 0x334155,
+    hatColor: 0x0284c7,
+    accentColor: 0xfbbf24,
+    skinColor: 0xd39472,
+    swatchHex: '#14b8a6',
+    headStyle: 'cap',
+  },
+  {
+    id: 'crimson_corsair',
+    name: 'Storm Buccaneer',
+    tagline: 'Crimson sea coat, gold trim & windswept ocean tricorn.',
+    coatColor: 0xbe123c,
+    shirtColor: 0xfef9c3,
+    pantsColor: 0x18181b,
+    hatColor: 0x292524,
+    accentColor: 0xfacc15,
+    skinColor: 0xf1c2a3,
+    swatchHex: '#e11d48',
+    headStyle: 'tricorn',
+  },
+];
+
+export const CAPTAIN_MAP: Record<CaptainId, CaptainDef> = CAPTAINS.reduce(
+  (acc, c) => {
+    acc[c.id] = c;
+    return acc;
+  },
+  {} as Record<CaptainId, CaptainDef>,
+);
+
 export const SAVE_KEY = 'tide_and_salvage_v1';
 export const TOTAL_ZONES = 15;
 export const ZONE_UNLOCK_COST = 200;
 export const DRONE_PURCHASE_COST = 160;
+
+export const DOCK_UPGRADES: DockUpgradeDef[] = [
+  {
+    id: 'lighthouseBeacon',
+    name: 'Harbor Lighthouse Tower',
+    description: 'Constructs a striped lighthouse with a sweeping beacon, boosting dock haul +$12/lv.',
+    baseCost: 90,
+    costScale: 1.85,
+    maxLevel: 5,
+    unitLabel: (lvl) => `+$${lvl * 12} haul bonus`,
+  },
+  {
+    id: 'solarArray',
+    name: 'Offshore Solar Floats',
+    description: 'Deploys twin solar pontoons by the dock, increasing all salvage payouts +18%/lv.',
+    baseCost: 120,
+    costScale: 1.9,
+    maxLevel: 4,
+    unitLabel: (lvl) => `+${lvl * 18}% salvage price`,
+  },
+  {
+    id: 'compactorCrane',
+    name: 'Hydraulic Compactor Crane',
+    description: 'Upgrades dock machinery & boosts maritime contract rewards +22% per rank.',
+    baseCost: 165,
+    costScale: 1.95,
+    maxLevel: 4,
+    unitLabel: (lvl) => `+${lvl * 22}% contracts`,
+  },
+];
+
+export const DOCK_UPGRADE_MAP: Record<DockUpgradeId, DockUpgradeDef> = DOCK_UPGRADES.reduce(
+  (acc, u) => {
+    acc[u.id] = u;
+    return acc;
+  },
+  {} as Record<DockUpgradeId, DockUpgradeDef>,
+);
+
+export const DEBRIS_TIER_META: Record<
+  DebrisTier,
+  { name: string; colorHex: number; valueMult: number }
+> = {
+  0: { name: 'Standard Salvage', colorHex: 0xffffff, valueMult: 1.0 },
+  1: { name: 'Golden Ambergris Buoy', colorHex: 0xfacc15, valueMult: 3.2 },
+  2: { name: 'Bio-Coral Recovery Pod', colorHex: 0x2dd4bf, valueMult: 2.0 },
+};
 
 export function getZoneUnlockCost(currentZone: number): number {
   const z = Math.max(1, Math.min(TOTAL_ZONES, Math.floor(currentZone)));
