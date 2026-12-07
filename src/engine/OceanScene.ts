@@ -31,6 +31,7 @@ import {
 } from '../types/game';
 import { buildOceanEnvironment, OceanEnvironmentProps, SalvageBoatRig } from './boatAndProps';
 import { createOceanWaterTexture, createOceanWaveBumpTexture } from './proceduralTextures';
+import { getDifficultyProfile } from './difficultyCurve';
 import { SeaHazardManager } from './seaHazard';
 import {
   DOCK_CLEAR_RADIUS,
@@ -251,7 +252,7 @@ export class OceanScene {
   private overdriveCooldown = 0;
   private feverMult = 1.0;
   private feverTimer = 0;
-  private camTrauma = 0;
+  private sessionPlaySeconds = 0;
   private seaHazards = new SeaHazardManager();
   private activeContract: (MaritimeContractSnapshot & { kind: 'skim' | 'recycle' | 'combo' }) | null =
     null;
@@ -645,7 +646,7 @@ export class OceanScene {
     this.seaHazards.reset(getZoneBounds(1).outerRadius);
     this.feverMult = 1.0;
     this.feverTimer = 0;
-    this.camTrauma = 0;
+    this.sessionPlaySeconds = 0;
     this.rollNewContract();
     this.hasDrone = false;
     this.droneUpgrades = { droneSpeed: 0, droneHold: 0, droneBonus: 0 };
@@ -1724,9 +1725,10 @@ export class OceanScene {
       this.updateContracts(dt);
       this.updateRelics(dt, elapsed);
       this.updateSkimming(dt);
+      const diff = getDifficultyProfile(this.sessionPlaySeconds);
       this.seaHazards.update(dt, elapsed, {
         active,
-        hazardsEnabled: this.currentZone >= 2 || this.clearedPctCache >= 12,
+        hazardsEnabled: diff.hazardsEnabled && (this.currentZone >= 2 || this.clearedPctCache >= 12),
         zoneRadius: getZoneBounds(this.currentZone).outerRadius,
         boatX: this.boatPos.x,
         boatZ: this.boatPos.z,
@@ -1745,7 +1747,6 @@ export class OceanScene {
           this.totalEarned += reward;
           this.grantXp(18);
           this.boostFever(0.38);
-          this.camTrauma = Math.min(1, this.camTrauma + 0.35);
           soundEngine.playRecycle();
           this.spawnParticles(sx, sz, 8, 0x38bdf8);
           this.onToast({
@@ -1760,7 +1761,6 @@ export class OceanScene {
           this.holdKg = Math.max(0, this.holdKg - drop);
           this.feverMult = 1.0;
           this.feverTimer = 0;
-          this.camTrauma = Math.min(1, this.camTrauma + 0.6);
           const dx = this.boatPos.x - this.seaHazards.whirlX;
           const dz = this.boatPos.z - this.seaHazards.whirlZ;
           const len = Math.hypot(dx, dz) || 1;
@@ -1904,9 +1904,9 @@ export class OceanScene {
   }
 
   private updateTimers(dt: number) {
+    this.sessionPlaySeconds += dt;
     if (this.overdriveActive > 0) this.overdriveActive = Math.max(0, this.overdriveActive - dt);
     if (this.overdriveCooldown > 0) this.overdriveCooldown = Math.max(0, this.overdriveCooldown - dt);
-    if (this.camTrauma > 0) this.camTrauma = Math.max(0, this.camTrauma - dt * 2.6);
     if (this.feverTimer > 0) {
       this.feverTimer -= dt;
       if (this.feverTimer <= 0) {
@@ -2043,10 +2043,7 @@ export class OceanScene {
 
     this.camPosSmooth.lerp(desiredPos, alpha);
     this.camLookSmooth.lerp(desiredLook, alpha);
-    const shake = this.camTrauma * this.camTrauma * 0.25;
-    const jx = shake > 0.002 ? Math.sin(performance.now() * 0.05) * shake : 0;
-    const jy = shake > 0.002 ? Math.cos(performance.now() * 0.067) * shake * 0.8 : 0;
-    this.camera.position.set(this.camPosSmooth.x + jx, this.camPosSmooth.y + jy, this.camPosSmooth.z);
+    this.camera.position.set(this.camPosSmooth.x, this.camPosSmooth.y, this.camPosSmooth.z);
     this.camera.lookAt(this.camLookSmooth);
     this.skyMesh.position.set(this.camera.position.x, 0, this.camera.position.z);
     this.camera.updateMatrixWorld();
@@ -2116,7 +2113,6 @@ export class OceanScene {
       for (const rt of collectedRareTiers) {
         if (rt === 1) {
           this.boostFever(0.32);
-          this.camTrauma = Math.min(1, this.camTrauma + 0.16);
           this.onToast({
             title: '✨ GOLDEN AMBERGRIS BUOY!',
             subtitle: 'High-value luxury salvage (3.2x Cash at Dock)!',
