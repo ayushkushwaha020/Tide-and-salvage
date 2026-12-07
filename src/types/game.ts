@@ -146,6 +146,7 @@ export interface GameStatsSnapshot {
   dockUpgrades: Record<DockUpgradeId, number>;
   hasDrone: boolean;
   droneUpgrades: Record<DroneUpgradeId, number>;
+  droneFleet: Record<DroneUpgradeId, number>[];
   droneStateLabel: string;
   droneCarryKg: number;
   droneCycles: number;

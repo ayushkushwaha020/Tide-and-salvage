@@ -14,7 +14,7 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `15`
+- **Total Commits:** `16`
 - **Recorded History:**
   1. `6338d60` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Tide & Salvage 3D ocean skimmer game` (`31` files, `8,039` insertions)
   2. `57f45dc` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: polish Tide & Salvage with caustics, coral bloom, combo, dock LED board, radar, and Vitest suite` (`11` files, `670` insertions)
@@ -29,8 +29,9 @@
   11. `4968b22` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: resolve full Council of Critiques audit across WebGL, gameplay, UI/a11y, and tests`
   12. `d108099` | `2026-12-04` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `docs: add README.md with live Render game link`
   13. `e6dbf01` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: add 4 switchable captains, harbor lighthouse & dock upgrades, rare salvage, whirlpool/oil hazards, contracts & fever`
-  14. `e6dbf01..HEAD~1` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `style: add cool sky bounce light and 2048px desktop shadows`
-  15. `HEAD` (`feat: add pixel skin shading, contact AO, sky cycle, ambient chimes & RIFT telemetry`) | `2026-12-07` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Added pixel-shaded Captain skin textures, boat hull water-AO disc, smooth 5-minute Day-to-Golden-Hour sky shader cycle (`uCycle`), magnetic salvage/dock pickup trails, ocean wave ambient loop + Fever pentatonic chimes, and cross-game RIFT telemetry (`riftTelemetry.ts`).
+  14. `e6dbf01..HEAD~2` | `2026-12-05` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `style: add cool sky bounce light and 2048px desktop shadows`
+  15. `1ffe941` | `2026-12-07` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: add pixel skin shading, contact AO, sky cycle, ambient chimes & RIFT telemetry`
+  16. `HEAD` (`feat: fix cleared-zone debris, spatial murky water transition, dense coral & unlimited drones`) | `2026-12-07` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Clamped debris vacuum suction inside each zone ring and enforced cleared-zone cleanup, added spatial clear-to-muddy ocean transition shader, increased debris and coral cluster density (`240` clusters), and added unlimited sequential Drone unlocks (`2x` upgrade scaling after maxing the previous drone).
 
 ---
 

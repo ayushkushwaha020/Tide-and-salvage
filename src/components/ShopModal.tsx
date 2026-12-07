@@ -27,7 +27,7 @@ interface ShopModalProps {
   onBuyUpgrade: (id: UpgradeId) => void;
   onBuyDockUpgrade: (id: DockUpgradeId) => void;
   onBuyDrone: () => void;
-  onBuyDroneUpgrade: (id: DroneUpgradeId) => void;
+  onBuyDroneUpgrade: (id: DroneUpgradeId, unitIndex?: number) => void;
 }
 
 export const ShopModal: React.FC<ShopModalProps> = ({
@@ -284,81 +284,135 @@ export const ShopModal: React.FC<ShopModalProps> = ({
             <div>
               <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-400">
                 <Bot className="h-4 w-4" />
-                Autonomous Skimmer Drone
+                Autonomous Skimmer Drones ({stats.droneFleet.length} Unlocked)
               </div>
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-950/20 p-3.5">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-slate-100">Hydrofoil Cargo Drone</span>
-                      {stats.hasDrone && (
-                        <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[11px] text-emerald-300">
-                          Active ({stats.droneCycles} cycles)
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-0.5 text-xs text-slate-300">
-                      Shuttles plastic from your barge to the Recycling Dock and pays bonus eco-bounty
-                      every 2 trips.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={onBuyDrone}
-                    disabled={stats.hasDrone || stats.cash < DRONE_PURCHASE_COST}
-                    className={`min-h-[44px] shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
-                      stats.hasDrone
-                        ? 'border border-emerald-400/40 bg-emerald-500/20 text-emerald-300 cursor-default'
-                        : stats.cash >= DRONE_PURCHASE_COST
-                          ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-                          : 'bg-slate-800 text-slate-500 cursor-not-allowed'
-                    }`}
-                  >
-                    {stats.hasDrone ? 'DEPLOYED' : `$${DRONE_PURCHASE_COST}`}
-                  </button>
-                </div>
+              <div className="space-y-3">
+                {stats.droneFleet.map((unit, unitIdx) => {
+                  const fleetScale = Math.pow(2, unitIdx);
+                  const totalLvl =
+                    (unit.droneSpeed || 0) + (unit.droneHold || 0) + (unit.droneBonus || 0);
+                  const needsInitialUpgrade = unitIdx > 0 && totalLvl === 0;
+                  const allMaxed = DRONE_UPGRADES.every(
+                    (up) => (unit[up.id] || 0) >= up.maxLevel,
+                  );
 
-                {DRONE_UPGRADES.map((up) => {
-                  const lvl = stats.droneUpgrades[up.id] || 0;
-                  const isMax = lvl >= up.maxLevel;
-                  const cost = getUpgradeCost(up, lvl);
-                  const canAfford = stats.hasDrone && stats.cash >= cost && !isMax;
                   return (
                     <div
-                      key={up.id}
-                      className={`flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 ${
-                        !stats.hasDrone ? 'opacity-55' : ''
-                      }`}
+                      key={unitIdx}
+                      className="space-y-2 rounded-xl border border-emerald-500/35 bg-emerald-950/15 p-3"
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-semibold text-slate-100">{up.name}</span>
-                          <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-emerald-300">
-                            Lv {lvl}/{up.maxLevel}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-slate-100">
+                            Skimmer Drone #{unitIdx + 1}
                           </span>
+                          <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-[11px] text-emerald-300">
+                            {unitIdx === 0
+                              ? `1x Upgrades (${stats.droneCycles} cycles)`
+                              : `${fleetScale}x Upgrade Cost`}
+                          </span>
+                          {needsInitialUpgrade && (
+                            <span className="rounded border border-cyan-400/40 bg-cyan-500/15 px-2 py-0.5 text-[11px] font-semibold text-cyan-200">
+                              Upgrade to Lv 1 to Launch
+                            </span>
+                          )}
                         </div>
-                        <p className="mt-0.5 text-xs text-slate-400">{up.description}</p>
-                        <div className="mt-1 text-[11px] text-emerald-300">
-                          Current: <span className="font-semibold">{up.unitLabel(lvl)}</span>
-                        </div>
+                        {allMaxed && (
+                          <span className="rounded border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-300">
+                            MAXED
+                          </span>
+                        )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => onBuyDroneUpgrade(up.id)}
-                        disabled={!canAfford}
-                        className={`min-h-[44px] shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
-                          isMax
-                            ? 'border border-amber-500/30 bg-slate-800 text-amber-400 cursor-default'
-                            : canAfford
-                              ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-                              : 'bg-slate-800 text-slate-500 cursor-not-allowed'
-                        }`}
-                      >
-                        {isMax ? 'MAXED' : !stats.hasDrone ? 'Locked' : `$${cost.toLocaleString()}`}
-                      </button>
+
+                      {DRONE_UPGRADES.map((up) => {
+                        const lvl = unit[up.id] || 0;
+                        const isMax = lvl >= up.maxLevel;
+                        const cost = getUpgradeCost(up, lvl, fleetScale);
+                        const canAfford = stats.cash >= cost && !isMax;
+                        return (
+                          <div
+                            key={up.id}
+                            className="flex items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-900/70 p-2.5"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="text-sm font-semibold text-slate-100">{up.name}</span>
+                                <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-emerald-300">
+                                  Lv {lvl}/{up.maxLevel}
+                                </span>
+                              </div>
+                              <div className="mt-1 text-[11px] text-emerald-300">
+                                Current: <span className="font-semibold">{up.unitLabel(lvl)}</span>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => onBuyDroneUpgrade(up.id, unitIdx)}
+                              disabled={!canAfford}
+                              className={`min-h-[40px] shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                                isMax
+                                  ? 'border border-amber-500/30 bg-slate-800 text-amber-400 cursor-default'
+                                  : canAfford
+                                    ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                                    : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                              }`}
+                            >
+                              {isMax ? 'MAXED' : `$${cost.toLocaleString()}`}
+                            </button>
+                          </div>
+                        );
+                      })}
                     </div>
                   );
                 })}
+
+                {(() => {
+                  const nextIdx = stats.droneFleet.length;
+                  const prevUnit = nextIdx > 0 ? stats.droneFleet[nextIdx - 1] : null;
+                  const prevMaxed =
+                    !prevUnit ||
+                    DRONE_UPGRADES.every((up) => (prevUnit[up.id] || 0) >= up.maxLevel);
+                  const isFirst = nextIdx === 0;
+                  const nextCost = isFirst ? DRONE_PURCHASE_COST : 0;
+                  const canUnlock = prevMaxed && stats.cash >= nextCost;
+
+                  return (
+                    <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-950/20 p-3.5">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-slate-100">
+                            {isFirst
+                              ? 'Hydrofoil Cargo Drone #1'
+                              : `Unlock Drone #${nextIdx + 1} (${Math.pow(2, nextIdx)}x Upgrades)`}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-300">
+                          {isFirst
+                            ? 'Shuttles plastic from your barge to the Recycling Dock; unlocks unlimited follow-on drones.'
+                            : prevMaxed
+                              ? 'Free fleet slot unlocked! Buy an initial upgrade (at double price) to launch it.'
+                              : `Upgrade Drone #${nextIdx} to max on all stats to unlock Drone #${nextIdx + 1}.`}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={onBuyDrone}
+                        disabled={!canUnlock}
+                        className={`min-h-[44px] shrink-0 rounded-lg px-3.5 py-2 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+                          canUnlock
+                            ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                            : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                        }`}
+                      >
+                        {!prevMaxed
+                          ? 'Locked (Max Prev)'
+                          : nextCost === 0
+                            ? 'UNLOCK FREE'
+                            : `$${nextCost}`}
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 

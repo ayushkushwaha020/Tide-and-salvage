@@ -886,7 +886,7 @@ export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps
   created.push(islandSand, islandTrunk, islandPalm);
 
   // 3. Blooming Coral Reef Clusters (appear underwater/surface as zones clear!)
-  const coralCount = 84;
+  const coralCount = 240;
   const coralGeo = new THREE.DodecahedronGeometry(0.45, 0);
   const coralMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
   coralMat.customProgramCacheKey = () => 'coral-bob-v1';

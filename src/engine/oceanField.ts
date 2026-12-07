@@ -63,7 +63,7 @@ export class OceanDebrisField {
 
   private buildZone(zone: number, saved?: number[]): ZoneFieldData {
     const { innerRadius, outerRadius } = getZoneBounds(zone);
-    const targetCount = zone === 1 ? 360 : 320;
+    const targetCount = zone === 1 ? 450 : 410;
     const area = Math.PI * (outerRadius * outerRadius - innerRadius * innerRadius);
     const step = Math.max(1.8, Math.sqrt(area / targetCount));
 

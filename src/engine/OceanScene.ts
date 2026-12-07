@@ -64,6 +64,7 @@ export interface SaveState {
   dockUpgrades?: Record<DockUpgradeId, number>;
   hasDrone: boolean;
   droneUpgrades: Record<DroneUpgradeId, number>;
+  droneFleet?: Record<DroneUpgradeId, number>[];
   droneCycles: number;
   droneState: DroneState;
   droneCarryKg: number;
@@ -150,6 +151,12 @@ export class OceanScene {
   private debrisMat!: THREE.MeshLambertMaterial;
   private renderedZones = new Map<number, RenderedZoneSlot>();
   private bobUniforms = { uTime: { value: 0 } };
+  private oceanZoneUniforms = {
+    uInnerClearR: { value: 9.0 },
+    uOuterZoneR: { value: 24.0 },
+    uCleanFrac: { value: 0.0 },
+    uAllCleared: { value: 0.0 },
+  };
   private dummy = new THREE.Object3D();
 
   // Scratch vectors (zero per-frame heap allocations)
@@ -159,8 +166,6 @@ export class OceanScene {
   private readonly _desiredPos = new THREE.Vector3();
   private readonly _desiredLook = new THREE.Vector3();
   private readonly _pColor = new THREE.Color();
-  private readonly _murkyColor = new THREE.Color(0x134e4a);
-  private readonly _cleanColor = new THREE.Color(0x06b6d4);
 
   // Boat, Drone & Camera
   private boatRig = new SalvageBoatRig();
@@ -246,6 +251,8 @@ export class OceanScene {
     droneHold: 0,
     droneBonus: 0,
   };
+  private droneFleet: Record<DroneUpgradeId, number>[] = [];
+  private extraDrones: SkimmerDrone[] = [];
   private skills: Record<string, number> = {};
   private foundRelicIds = new Set<string>();
 
@@ -351,6 +358,16 @@ export class OceanScene {
       if (saved.dockUpgrades) this.dockUpgrades = saved.dockUpgrades;
       this.hasDrone = saved.hasDrone;
       this.droneUpgrades = saved.droneUpgrades;
+      this.droneFleet =
+        saved.droneFleet && saved.droneFleet.length > 0
+          ? saved.droneFleet
+          : saved.hasDrone
+            ? [{ ...saved.droneUpgrades }]
+            : [];
+      if (this.droneFleet.length > 0) {
+        this.hasDrone = true;
+        this.droneUpgrades = { ...this.droneFleet[0] };
+      }
       this.drone.restoreState(
         saved.droneState,
         saved.droneCarryKg,
@@ -407,6 +424,7 @@ export class OceanScene {
     this.boatRig.root.position.copy(this.boatPos);
     this.scene.add(this.boatRig.root);
     this.scene.add(this.drone.root);
+    this.syncExtraDrones();
     this.scene.add(this.seaHazards.root);
     this.scene.add(this.buoyGroup);
     this.envProps.updateDockTier(
@@ -475,6 +493,25 @@ export class OceanScene {
           droneUpgrades[id] = Math.floor(
             this.sanitizeFinite(rawD[id], 0, 0, DRONE_UPGRADE_MAP[id].maxLevel),
           );
+        }
+      }
+
+      const droneFleet: Record<DroneUpgradeId, number>[] = [];
+      if (Array.isArray(p.droneFleet)) {
+        for (const item of p.droneFleet) {
+          if (!item || typeof item !== 'object') continue;
+          const rawItem = item as Record<string, unknown>;
+          const u: Record<DroneUpgradeId, number> = {
+            droneSpeed: 0,
+            droneHold: 0,
+            droneBonus: 0,
+          };
+          for (const id of Object.keys(u) as DroneUpgradeId[]) {
+            u[id] = Math.floor(
+              this.sanitizeFinite(rawItem[id], 0, 0, DRONE_UPGRADE_MAP[id].maxLevel),
+            );
+          }
+          droneFleet.push(u);
         }
       }
 
@@ -548,8 +585,9 @@ export class OceanScene {
         captainId,
         upgrades,
         dockUpgrades,
-        hasDrone: Boolean(p.hasDrone),
-        droneUpgrades,
+        hasDrone: Boolean(p.hasDrone) || droneFleet.length > 0,
+        droneUpgrades: droneFleet[0] ?? droneUpgrades,
+        droneFleet,
         droneCycles: Math.floor(this.sanitizeFinite(p.droneCycles, 0)),
         droneState,
         droneCarryKg: this.sanitizeFinite(p.droneCarryKg, 0),
@@ -597,6 +635,7 @@ export class OceanScene {
         dockUpgrades: { ...this.dockUpgrades },
         hasDrone: this.hasDrone,
         droneUpgrades: { ...this.droneUpgrades },
+        droneFleet: this.droneFleet.map((u) => ({ ...u })),
         droneCycles: this.drone.cyclesCompleted,
         droneState: this.drone.state,
         droneCarryKg: Math.round(this.drone.carryKg * 1000) / 1000,
@@ -652,6 +691,8 @@ export class OceanScene {
     this.rollNewContract();
     this.hasDrone = false;
     this.droneUpgrades = { droneSpeed: 0, droneHold: 0, droneBonus: 0 };
+    this.droneFleet = [];
+    this.syncExtraDrones();
     this.drone.reset();
     this.skills = {};
     this.foundRelicIds.clear();
@@ -780,13 +821,13 @@ export class OceanScene {
     this.oceanTex = createOceanWaterTexture();
     if (this.isLowPowerMobile) {
       this.oceanMat = new THREE.MeshLambertMaterial({
-        color: 0x134e4a,
+        color: 0x0c7890,
         map: this.oceanTex,
       });
     } else {
       this.oceanBumpTex = createOceanWaveBumpTexture();
       this.oceanMat = new THREE.MeshPhongMaterial({
-        color: 0x134e4a,
+        color: 0x0c7890,
         map: this.oceanTex,
         bumpMap: this.oceanBumpTex,
         bumpScale: 0.14,
@@ -795,12 +836,16 @@ export class OceanScene {
       });
     }
 
-    // Minecraft-shader-inspired water surface: world-space Fresnel, sun-glint sparkles, caustics & dock foam ring
+    // Minecraft-shader-inspired water surface: spatial clear-to-muddy transition + Fresnel & caustics
     this.oceanMat.customProgramCacheKey = () =>
-      this.isLowPowerMobile ? 'mc-ocean-shader-mob-v2' : 'mc-ocean-shader-hq-v2';
+      this.isLowPowerMobile ? 'mc-ocean-shader-mob-v3' : 'mc-ocean-shader-hq-v3';
     this.oceanMat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = this.bobUniforms.uTime;
       shader.uniforms.uSunDir = { value: sunDir };
+      shader.uniforms.uInnerClearR = this.oceanZoneUniforms.uInnerClearR;
+      shader.uniforms.uOuterZoneR = this.oceanZoneUniforms.uOuterZoneR;
+      shader.uniforms.uCleanFrac = this.oceanZoneUniforms.uCleanFrac;
+      shader.uniforms.uAllCleared = this.oceanZoneUniforms.uAllCleared;
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
@@ -818,24 +863,36 @@ export class OceanScene {
           `#include <common>
           uniform float uTime;
           uniform vec3 uSunDir;
+          uniform float uInnerClearR;
+          uniform float uOuterZoneR;
+          uniform float uCleanFrac;
+          uniform float uAllCleared;
           varying vec3 vOceanWorldPos;`,
         )
         .replace(
           '#include <tonemapping_fragment>',
           `vec2 wXZ = vOceanWorldPos.xz;
+          float rDist = length(wXZ);
+          float enterZone = smoothstep(uInnerClearR - 3.5, uInnerClearR + 4.0, rDist);
+          float pastZone = smoothstep(uOuterZoneR - 2.5, uOuterZoneR + 3.0, rDist);
+          float zoneDirt = (1.0 - uCleanFrac * 0.85) * enterZone;
+          float dirtFactor = (1.0 - uAllCleared) * clamp(mix(zoneDirt, 1.0, pastZone), 0.0, 1.0);
+          vec3 murkyWater = vec3(0.06, 0.11, 0.07);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, murkyWater, dirtFactor * 0.80);
+
           float w1 = sin(wXZ.x * 0.55 + uTime * 1.6) * cos(wXZ.y * 0.55 - uTime * 1.3);
           float w2 = sin((wXZ.x + wXZ.y) * 0.9 - uTime * 2.1);
           float caustic = smoothstep(0.35, 0.95, 0.5 + 0.28 * w1 + 0.22 * w2);
           vec3 viewDirW = normalize(cameraPosition - vOceanWorldPos);
           float fresnel = pow(1.0 - clamp(viewDirW.y, 0.0, 1.0), 3.0);
-          vec3 skyTint = vec3(0.34, 0.68, 0.94);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, skyTint, fresnel * 0.36);
-          gl_FragColor.rgb += vec3(0.08, 0.22, 0.28) * caustic * 0.32;
+          vec3 skyTint = mix(vec3(0.34, 0.68, 0.94), vec3(0.22, 0.27, 0.22), dirtFactor);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, skyTint, fresnel * (0.36 - 0.14 * dirtFactor));
+          gl_FragColor.rgb += vec3(0.08, 0.22, 0.28) * caustic * (0.34 * (1.0 - dirtFactor * 0.78));
           vec3 waveN = normalize(vec3(w1 * 0.14, 1.0, w2 * 0.14));
           vec3 halfV = normalize(uSunDir + viewDirW);
           float sunGlint = pow(max(dot(waveN, halfV), 0.0), 48.0) * (0.45 + 0.55 * caustic);
-          gl_FragColor.rgb += vec3(1.0, 0.94, 0.78) * sunGlint * 0.42;
-          float dockDist = length(wXZ);
+          gl_FragColor.rgb += vec3(1.0, 0.94, 0.78) * sunGlint * (0.42 * (1.0 - dirtFactor * 0.65));
+          float dockDist = rDist;
           float foamRing = smoothstep(0.65, 0.0, abs(dockDist - 4.9 + sin(atan(wXZ.y, wXZ.x) * 8.0 + uTime * 2.0) * 0.16));
           gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.75, 0.92, 1.0), foamRing * 0.38);
           #include <tonemapping_fragment>`,
@@ -924,6 +981,10 @@ export class OceanScene {
 
       const slot: RenderedZoneSlot = { plasticMesh, drumMesh, crateMesh };
       this.renderedZones.set(z, slot);
+      const maxCleared = this.allZonesCleared ? TOTAL_ZONES : this.currentZone - 1;
+      if (z <= maxCleared) {
+        this.field.clearZone(z);
+      }
       this.updateAllDebrisForZone(data, slot);
       this.scene.add(plasticMesh, drumMesh, crateMesh);
     }
@@ -1362,29 +1423,82 @@ export class OceanScene {
     this.emitStats();
   }
 
+  private isDroneUnitMaxed(u: Record<DroneUpgradeId, number>): boolean {
+    for (const id of Object.keys(DRONE_UPGRADE_MAP) as DroneUpgradeId[]) {
+      if ((u[id] || 0) < DRONE_UPGRADE_MAP[id].maxLevel) return false;
+    }
+    return true;
+  }
+
+  private isDroneUnitActive(unitIdx: number): boolean {
+    const unit = this.droneFleet[unitIdx];
+    if (!unit) return false;
+    if (unitIdx === 0) return true;
+    return (unit.droneSpeed || 0) + (unit.droneHold || 0) + (unit.droneBonus || 0) >= 1;
+  }
+
+  private syncExtraDrones() {
+    const desiredExtra = Math.min(11, Math.max(0, this.droneFleet.length - 1));
+    while (this.extraDrones.length < desiredExtra) {
+      const d = new SkimmerDrone();
+      if (this.scene) this.scene.add(d.root);
+      this.extraDrones.push(d);
+    }
+    while (this.extraDrones.length > desiredExtra) {
+      const popped = this.extraDrones.pop();
+      if (popped) {
+        this.scene?.remove(popped.root);
+        popped.dispose();
+      }
+    }
+  }
+
   public buyDrone() {
-    if (this.hasDrone || this.cash < DRONE_PURCHASE_COST) return;
-    this.cash -= DRONE_PURCHASE_COST;
+    const count = this.droneFleet.length;
+    if (count > 0 && !this.isDroneUnitMaxed(this.droneFleet[count - 1])) return;
+    const cost = count === 0 ? DRONE_PURCHASE_COST : 0;
+    if (this.cash < cost) return;
+    this.cash -= cost;
+    const fresh: Record<DroneUpgradeId, number> = {
+      droneSpeed: 0,
+      droneHold: 0,
+      droneBonus: 0,
+    };
+    this.droneFleet.push(fresh);
     this.hasDrone = true;
+    this.droneUpgrades = { ...this.droneFleet[0] };
+    this.syncExtraDrones();
     soundEngine.playRelic();
     this.onToast({
-      title: 'Autonomous Skimmer Drone Deployed!',
-      subtitle: 'Shuttles salvaged plastic from your barge to the Recycling Dock.',
+      title:
+        count === 0
+          ? 'Autonomous Skimmer Drone #1 Deployed!'
+          : `Skimmer Drone #${this.droneFleet.length} Slot Unlocked!`,
+      subtitle:
+        count === 0
+          ? 'Shuttles salvaged plastic from your barge to the Recycling Dock.'
+          : `Buy its initial upgrade (${Math.pow(2, count)}x price) to launch into the sea.`,
       tone: 'cyan',
     });
     this.saveGame();
     this.emitStats();
   }
 
-  public buyDroneUpgrade(id: DroneUpgradeId) {
-    if (!this.hasDrone) return;
+  public buyDroneUpgrade(
+    id: DroneUpgradeId,
+    unitIndex = Math.max(0, this.droneFleet.length - 1),
+  ) {
+    if (this.droneFleet.length === 0) return;
+    const idx = Math.max(0, Math.min(this.droneFleet.length - 1, unitIndex));
+    const unit = this.droneFleet[idx];
     const def = DRONE_UPGRADE_MAP[id];
-    if (!def) return;
-    const cur = this.droneUpgrades[id] || 0;
-    const cost = getUpgradeCost(def, cur);
+    if (!def || !unit) return;
+    const cur = unit[id] || 0;
+    const cost = getUpgradeCost(def, cur, Math.pow(2, idx));
     if (cur >= def.maxLevel || this.cash < cost) return;
     this.cash -= cost;
-    this.droneUpgrades[id] = cur + 1;
+    unit[id] = cur + 1;
+    this.droneUpgrades = { ...this.droneFleet[0] };
     soundEngine.playUpgrade();
     this.saveGame();
     this.emitStats();
@@ -1706,6 +1820,8 @@ export class OceanScene {
     this.relicMeshes.clear();
     this.boatRig.dispose();
     this.drone.dispose();
+    for (const d of this.extraDrones) d.dispose();
+    this.extraDrones.length = 0;
     this.seaHazards.dispose();
     this.envProps?.dispose();
     this.sunLight?.dispose();
@@ -2108,14 +2224,16 @@ export class OceanScene {
         const data = this.field.zones.get(z);
         const slot = this.renderedZones.get(z);
         if (!data || !slot) continue;
-        const maxZoneR = getZoneBounds(z).outerRadius - 0.5;
+        const bounds = getZoneBounds(z);
+        const minZoneR = Math.max(DOCK_CLEAR_RADIUS, bounds.innerRadius + 0.5);
+        const maxZoneR = bounds.outerRadius - 0.5;
         for (const idx of indices) {
-          // Vacuum suction pull: update spatialBuckets via relocateDebris and stay inside zone bounds.
+          // Vacuum suction pull: keep debris strictly within its own zone bounds so cleared waters stay spotless.
           if (data.mass[idx] > 0.001) {
             const nx = data.posX[idx] + (this.boatPos.x - data.posX[idx]) * Math.min(0.45, dt * 6);
             const nz = data.posZ[idx] + (this.boatPos.z - data.posZ[idx]) * Math.min(0.45, dt * 6);
             const r = Math.hypot(nx, nz);
-            if (r >= DOCK_CLEAR_RADIUS && r <= maxZoneR) {
+            if (r >= minZoneR && r <= maxZoneR) {
               this.field.relocateDebris(data, idx, nx, nz);
             }
           }
@@ -2143,14 +2261,36 @@ export class OceanScene {
   }
 
   private updateDrone(dt: number, elapsed: number) {
+    const primary = this.droneFleet[0] ?? this.droneUpgrades;
+    const overflowBoost = 1 + Math.max(0, this.droneFleet.length - 12) * 0.25;
     const dOpts = this._droneUpdateOpts;
-    dOpts.enabled = this.hasDrone;
-    dOpts.speed = 6.5 * (1 + (this.droneUpgrades.droneSpeed || 0) * 0.25);
-    dOpts.perTripCapacity = this.getHoldCapacity() * (0.5 + (this.droneUpgrades.droneHold || 0) * 0.05);
+    dOpts.enabled = this.hasDrone && this.isDroneUnitActive(0);
+    dOpts.speed = 6.5 * (1 + (primary.droneSpeed || 0) * 0.25) * overflowBoost;
+    dOpts.perTripCapacity =
+      this.getHoldCapacity() * (0.5 + (primary.droneHold || 0) * 0.05) * overflowBoost;
     dOpts.boatX = this.boatPos.x;
     dOpts.boatZ = this.boatPos.z;
     dOpts.holdKg = this.holdKg;
     this.drone.update(dt, elapsed, dOpts);
+
+    for (let i = 0; i < this.extraDrones.length; i++) {
+      const unitIdx = i + 1;
+      const unit = this.droneFleet[unitIdx];
+      if (!unit) continue;
+      const active = this.isDroneUnitActive(unitIdx);
+      const ang = unitIdx * 1.15;
+      this.extraDrones[i].update(dt, elapsed, {
+        enabled: active,
+        speed: 6.5 * (1 + (unit.droneSpeed || 0) * 0.25),
+        perTripCapacity: this.getHoldCapacity() * (0.5 + (unit.droneHold || 0) * 0.05),
+        boatX: this.boatPos.x + Math.cos(ang) * 0.85,
+        boatZ: this.boatPos.z + Math.sin(ang) * 0.85,
+        holdKg: this.holdKg,
+        onPickupFromHold: this.droneOnPickup,
+        onDeliverToDock: this.droneOnDeliver,
+        onCycleBonus: this.droneOnBonus,
+      });
+    }
   }
 
   private updateRelics(dt: number, elapsed: number) {
@@ -2239,15 +2379,21 @@ export class OceanScene {
       activeFish,
     );
 
-    // Shift water color smoothly from murky green-teal to crystal turquoise as zone clears
-    const cleanT = Math.min(1, (this.clearedPctCache + (this.currentZone - 1) * 15) / 100);
-    this.oceanMat.color.lerpColors(this._murkyColor, this._cleanColor, cleanT);
+    // Update spatial water clarity shader (clear inside cleared zones -> dark muddy outside)
+    const activeBounds = getZoneBounds(this.currentZone);
+    this.oceanZoneUniforms.uInnerClearR.value =
+      this.currentZone <= 1 ? DOCK_CLEAR_RADIUS : activeBounds.innerRadius;
+    this.oceanZoneUniforms.uOuterZoneR.value = activeBounds.outerRadius;
+    this.oceanZoneUniforms.uCleanFrac.value = this.clearedPctCache / 100;
+    this.oceanZoneUniforms.uAllCleared.value = this.allZonesCleared ? 1.0 : 0.0;
+    this.oceanMat.color.setHex(0x0c7890);
 
-    // Bloom coral reef clusters around cleared zones (GPU vertex shader handles bobbing)
+    // Bloom dense coral reef clusters around cleared zones (GPU vertex shader handles bobbing)
     const coralTotal = this.envProps.coralCoords.length;
+    const cleanProgress = (this.currentZone - 1 + this.clearedPctCache / 100) / TOTAL_ZONES;
     const activeCoral = Math.min(
       coralTotal,
-      Math.max(6, (this.currentZone - 1) * 5 + Math.round((this.clearedPctCache / 100) * 10)),
+      Math.max(18, Math.round(cleanProgress * coralTotal * 1.15)),
     );
     if (activeCoral !== this.lastActiveCoral) {
       this.lastActiveCoral = activeCoral;
@@ -2424,6 +2570,7 @@ export class OceanScene {
       dockUpgrades: { ...this.dockUpgrades },
       hasDrone: this.hasDrone,
       droneUpgrades: { ...this.droneUpgrades },
+      droneFleet: this.droneFleet.map((u) => ({ ...u })),
       droneStateLabel: this.drone.getStateLabel(),
       droneCarryKg: this.drone.carryKg,
       droneCycles: this.drone.cyclesCompleted,

@@ -42,6 +42,7 @@ const INITIAL_STATS: GameStatsSnapshot = {
   dockUpgrades: { lighthouseBeacon: 0, solarArray: 0, compactorCrane: 0 },
   hasDrone: false,
   droneUpgrades: { droneSpeed: 0, droneHold: 0, droneBonus: 0 },
+  droneFleet: [],
   droneStateLabel: 'Standby at Dock',
   droneCarryKg: 0,
   droneCycles: 0,
@@ -322,7 +323,9 @@ export function App() {
           onBuyUpgrade={(id: UpgradeId) => sceneRef.current?.buyUpgrade(id)}
           onBuyDockUpgrade={(id: DockUpgradeId) => sceneRef.current?.buyDockUpgrade(id)}
           onBuyDrone={() => sceneRef.current?.buyDrone()}
-          onBuyDroneUpgrade={(id: DroneUpgradeId) => sceneRef.current?.buyDroneUpgrade(id)}
+          onBuyDroneUpgrade={(id: DroneUpgradeId, unitIdx?: number) =>
+            sceneRef.current?.buyDroneUpgrade(id, unitIdx)
+          }
         />
       )}
 

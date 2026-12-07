@@ -530,8 +530,9 @@ export const RELICS: RelicDef[] = [
 export function getUpgradeCost(
   def: { baseCost: number; costScale: number },
   currentLevel: number,
+  fleetScale = 1,
 ): number {
-  return Math.round(def.baseCost * Math.pow(def.costScale, currentLevel));
+  return Math.round(def.baseCost * Math.pow(def.costScale, currentLevel) * fleetScale);
 }
 
 export function xpNeededForLevel(level: number): number {
