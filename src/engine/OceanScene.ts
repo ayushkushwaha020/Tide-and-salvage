@@ -31,7 +31,6 @@ import {
 } from '../types/game';
 import { buildOceanEnvironment, OceanEnvironmentProps, SalvageBoatRig } from './boatAndProps';
 import { createOceanWaterTexture, createOceanWaveBumpTexture } from './proceduralTextures';
-import { getDifficultyProfile } from './difficultyCurve';
 import { SeaHazardManager } from './seaHazard';
 import {
   DOCK_CLEAR_RADIUS,
@@ -1725,56 +1724,7 @@ export class OceanScene {
       this.updateContracts(dt);
       this.updateRelics(dt, elapsed);
       this.updateSkimming(dt);
-      const diff = getDifficultyProfile(this.sessionPlaySeconds);
-      this.seaHazards.update(dt, elapsed, {
-        active,
-        hazardsEnabled: diff.hazardsEnabled && (this.currentZone >= 2 || this.clearedPctCache >= 12),
-        zoneRadius: getZoneBounds(this.currentZone).outerRadius,
-        boatX: this.boatPos.x,
-        boatZ: this.boatPos.z,
-        skimRadius: this.getEffectiveRadius(),
-        onSlickSpawned: () => {
-          soundEngine.playRelic();
-          this.onToast({
-            title: 'OIL SLICK DETECTED!',
-            subtitle: 'Sail & skim over the dark slick barrel to disperse it for cash!',
-            tone: 'amber',
-          });
-        },
-        onSlickCleared: (sx, sz) => {
-          const reward = 32 * this.currentZone;
-          this.cash += reward;
-          this.totalEarned += reward;
-          this.grantXp(18);
-          this.boostFever(0.38);
-          soundEngine.playRecycle();
-          this.spawnParticles(sx, sz, 8, 0x38bdf8);
-          this.onToast({
-            title: `OIL SLICK DISPERSED! +$${reward}`,
-            subtitle: '+18 XP & Ocean Fever boosted!',
-            tone: 'emerald',
-          });
-          this.checkZoneCompletion();
-        },
-        onWhirlpoolCaught: () => {
-          const drop = Math.min(this.holdKg, 0.7);
-          this.holdKg = Math.max(0, this.holdKg - drop);
-          this.feverMult = 1.0;
-          this.feverTimer = 0;
-          const dx = this.boatPos.x - this.seaHazards.whirlX;
-          const dz = this.boatPos.z - this.seaHazards.whirlZ;
-          const len = Math.hypot(dx, dz) || 1;
-          this.boatPos.x += (dx / len) * 3.2;
-          this.boatPos.z += (dz / len) * 3.2;
-          soundEngine.playOverdrive();
-          this.spawnParticles(this.boatPos.x, this.boatPos.z, 8, 0xf43f5e);
-          this.onToast({
-            title: 'CAUGHT IN WHIRLPOOL EYE!',
-            subtitle: 'Spun clear! Lost Fever multiplier & spilled cargo.',
-            tone: 'rose',
-          });
-        },
-      });
+      this.seaHazards.root.visible = false;
       if (this.hasDrone) this.updateDrone(dt, elapsed);
     }
     this.updateBoatMovement(dt);
@@ -1972,7 +1922,7 @@ export class OceanScene {
       turnRate = diff;
       this.boatYaw += diff * (1 - Math.exp(-8 * dt));
 
-      const spd = this.getEffectiveSpeed() * (boost ? 1.45 : 1.0) * (this.seaHazards.boostRimActive ? 1.4 : 1.0);
+      const spd = this.getEffectiveSpeed() * (boost ? 1.45 : 1.0);
       this.boatPos.x += move.x * spd * dt;
       this.boatPos.z += move.z * spd * dt;
 
@@ -2407,8 +2357,8 @@ export class OceanScene {
       overdriveCooldown: this.overdriveCooldown,
       feverMult: this.feverMult,
       feverRemaining: this.feverTimer,
-      activeOilSlicks: this.seaHazards.oilSlicks.length,
-      whirlpoolDistance: this.seaHazards.whirlpoolDistance,
+      activeOilSlicks: 0,
+      whirlpoolDistance: null,
       activeContract: this.activeContract
         ? {
             id: this.activeContract.id,

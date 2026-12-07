@@ -87,24 +87,16 @@ export class OceanDebrisField {
         const hash = Math.sin((gx + zone * 29) * 12.9898 + (gz + zone * 19) * 78.233) * 43758.5453;
         const f1 = hash - Math.floor(hash);
         const f2 = hash * 1.61 - Math.floor(hash * 1.61);
-        const f3 = hash * 2.43 - Math.floor(hash * 2.43);
 
         const wx = bx + (f1 - 0.5) * step * 0.48;
         const wz = bz + (f2 - 0.5) * step * 0.48;
         const wr = Math.hypot(wx, wz);
         if (wr > outerRadius - 0.8 || wr < innerRadius + 0.5) continue;
 
-        const kindRoll = f2;
-        const kind = kindRoll > 0.82 ? 2 : kindRoll > 0.55 ? 1 : 0;
-        let tier: DebrisTier = 0;
-        if (items.length >= 8) {
-          if (f3 > 0.942) tier = 1; // Golden Ambergris (~5.8%)
-          else if (f3 > 0.892) tier = 2; // Bio-Coral Pod (~5.0%)
-        }
-        const init =
-          (kind === 2 ? 1.5 : kind === 1 ? 1.2 : 0.9) *
-          (1 + (zone - 1) * 0.05) *
-          (tier === 1 ? 1.15 : 1.0);
+        // Uniform single salvage item per zone band: Zones 1-5 Plastic (0), Zones 6-10 Drums (1), Zones 11-15 Crates (2)
+        const kind = Math.floor((zone - 1) / 5) % 3;
+        const tier: DebrisTier = 0;
+        const init = Number(((kind === 2 ? 1.45 : kind === 1 ? 1.15 : 0.9) * (1 + (zone - 1) * 0.05)).toFixed(2));
 
         items.push({
           x: wx,
