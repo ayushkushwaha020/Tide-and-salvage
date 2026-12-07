@@ -733,8 +733,8 @@ export class OceanScene {
           vec3 zenith = vec3(0.08, 0.34, 0.68);
           vec3 col = mix(horizon, zenith, smoothstep(0.0, 0.72, h));
           float sun = max(dot(normalize(vDir), sunDir), 0.0);
-          col += vec3(1.0, 0.92, 0.72) * pow(sun, 42.0) * 0.65;
-          col += vec3(1.0, 0.97, 0.86) * smoothstep(0.9965, 0.999, sun) * 1.4;
+          col += vec3(1.0, 0.92, 0.72) * pow(sun, 10.0) * 0.48;
+          col += vec3(1.0, 0.97, 0.88) * smoothstep(0.996, 0.9992, sun) * 1.6;
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -742,13 +742,13 @@ export class OceanScene {
     this.skyMesh = new THREE.Mesh(skyGeo, skyMat);
     this.scene.add(this.skyMesh);
 
-    this.scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 1.15));
+    this.scene.add(new THREE.HemisphereLight(0xf0f9ff, 0x0f172a, 1.38));
 
-    const coolFill = new THREE.DirectionalLight(0x7dd3fc, 0.45);
+    const coolFill = new THREE.DirectionalLight(0x7dd3fc, 0.68);
     coolFill.position.set(-32, 16, -24);
     this.scene.add(coolFill);
 
-    const sun = new THREE.DirectionalLight(0xfff7ed, 2.0);
+    const sun = new THREE.DirectionalLight(0xfffbeb, 2.3);
     sun.position.copy(sunDir).multiplyScalar(64);
     sun.castShadow = true;
     const shadowSize = this.isLowPowerMobile ? 512 : 2048;
