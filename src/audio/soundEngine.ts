@@ -3,6 +3,8 @@ class SoundEngine {
   private muted = false;
   private lastSkimSoundAt = 0;
   private skimNoiseBuffer: AudioBuffer | null = null;
+  private ambientGain: GainNode | null = null;
+  private ambientSource: AudioBufferSourceNode | null = null;
 
   private getOrCreateContext(): AudioContext | null {
     if (!this.ctx && typeof window !== 'undefined') {
@@ -28,7 +30,44 @@ class SoundEngine {
       ctx.resume().catch(() => {});
       return null;
     }
+    if (!this.ambientSource) {
+      this.startAmbientLoop(ctx);
+    }
     return ctx;
+  }
+
+  private startAmbientLoop(ctx: AudioContext) {
+    try {
+      const dur = 2.8;
+      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < data.length; i++) {
+        const w = Math.random() * 2 - 1;
+        last = (last + 0.02 * w) / 1.02;
+        data[i] = last * 2.0 * (0.75 + 0.25 * Math.sin((i / data.length) * Math.PI * 2));
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 320;
+
+      const gain = ctx.createGain();
+      gain.gain.value = this.muted ? 0 : 0.024;
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start();
+
+      this.ambientSource = src;
+      this.ambientGain = gain;
+    } catch {
+      // Ignore Web Audio ambient restrictions
+    }
   }
 
   public unlock() {
@@ -36,11 +75,16 @@ class SoundEngine {
     const ctx = this.getOrCreateContext();
     if (ctx && ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
+    } else if (ctx && !this.ambientSource) {
+      this.startAmbientLoop(ctx);
     }
   }
 
   public setMuted(muted: boolean) {
     this.muted = muted;
+    if (this.ambientGain && this.ctx) {
+      this.ambientGain.gain.setTargetAtTime(muted ? 0 : 0.024, this.ctx.currentTime, 0.08);
+    }
     if (!muted) {
       this.unlock();
       return;
@@ -162,8 +206,23 @@ class SoundEngine {
     this.playTone(ctx, 'sawtooth', 190, 620, ctx.currentTime, 0.42, 0.07);
   }
 
+  public playComboChime(feverMult: number) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const notes = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+    const idx = Math.min(notes.length - 1, Math.max(0, Math.round((feverMult - 1) * 2.5)));
+    this.playTone(ctx, 'sine', notes[idx], null, ctx.currentTime, 0.22, 0.055);
+  }
+
   public dispose() {
     this.skimNoiseBuffer = null;
+    try {
+      this.ambientSource?.stop();
+    } catch {
+      // Ignore already stopped ambient source
+    }
+    this.ambientSource = null;
+    this.ambientGain = null;
     if (this.ctx && this.ctx.state !== 'closed') {
       this.ctx.close().catch(() => {});
     }

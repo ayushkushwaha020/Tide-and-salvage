@@ -37,6 +37,37 @@ function createUniformTexture(baseHex: number, accentHex: number): THREE.CanvasT
   return tex;
 }
 
+function createSkinPixelTexture(skinHex: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 16;
+  c.height = 16;
+  const ctx = c.getContext('2d')!;
+  const base = new THREE.Color(skinHex);
+  const hi = base.clone().offsetHSL(0, -0.02, 0.055);
+  const lo = base.clone().multiplyScalar(0.92);
+  const blush = base.clone().lerp(new THREE.Color(0xe87a70), 0.18);
+
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const h = (x * 73 + y * 151) % 13;
+      let col = base;
+      if (x === 0 || x === 15 || y === 15) col = lo;
+      else if (h < 3) col = hi;
+      else if (h === 12) col = lo;
+      if ((y === 9 || y === 10) && (x === 3 || x === 4 || x === 11 || x === 12)) {
+        col = blush;
+      }
+      ctx.fillStyle = `#${col.getHexString()}`;
+      ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export class SalvageBoatRig {
   public readonly root = new THREE.Group();
   private hullGroup = new THREE.Group();
@@ -52,6 +83,8 @@ export class SalvageBoatRig {
   private starOar: THREE.Object3D | null = null;
   private mcPlankTex: THREE.CanvasTexture | null = null;
   private captainTex: THREE.CanvasTexture | null = null;
+  private captainSkinTex: THREE.CanvasTexture | null = null;
+  private shadowDisc!: THREE.Mesh;
   private currentVessel: VesselId = 'skiff';
   private currentCaptain: CaptainId = 'coastal_skipper';
   private tiltTarget = 0;
@@ -73,12 +106,14 @@ export class SalvageBoatRig {
       this.captainGroup.remove(this.captainGroup.children[0]);
     }
     this.captainTex?.dispose();
+    this.captainSkinTex?.dispose();
 
     const def = CAPTAIN_MAP[this.currentCaptain] || CAPTAIN_MAP.coastal_skipper;
     this.captainTex = createUniformTexture(def.coatColor, def.accentColor);
+    this.captainSkinTex = createSkinPixelTexture(def.skinColor);
 
     const coatMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: this.captainTex });
-    const skinMat = new THREE.MeshLambertMaterial({ color: def.skinColor });
+    const skinMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: this.captainSkinTex });
     const pantsMat = new THREE.MeshLambertMaterial({ color: def.pantsColor });
     const hatMat = new THREE.MeshLambertMaterial({ color: def.hatColor });
     const accentMat = new THREE.MeshLambertMaterial({ color: def.accentColor });
@@ -186,6 +221,20 @@ export class SalvageBoatRig {
     );
     this.boomRing.position.y = 0.08;
     this.root.add(this.boomRing);
+
+    const aoGeo = new THREE.CircleGeometry(1.45, 28);
+    aoGeo.rotateX(-Math.PI / 2);
+    this.shadowDisc = new THREE.Mesh(
+      aoGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x041e2b,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false,
+      }),
+    );
+    this.shadowDisc.position.y = 0.02;
+    this.root.add(this.shadowDisc);
     this.root.add(this.hullGroup);
   }
 
@@ -581,6 +630,7 @@ export class SalvageBoatRig {
   public restoreTextures() {
     if (this.mcPlankTex) this.mcPlankTex.needsUpdate = true;
     if (this.captainTex) this.captainTex.needsUpdate = true;
+    if (this.captainSkinTex) this.captainSkinTex.needsUpdate = true;
   }
 
   public dispose() {
@@ -589,6 +639,8 @@ export class SalvageBoatRig {
     this.mcPlankTex = null;
     this.captainTex?.dispose();
     this.captainTex = null;
+    this.captainSkinTex?.dispose();
+    this.captainSkinTex = null;
   }
 }
 

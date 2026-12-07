@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { soundEngine } from '../audio/soundEngine';
+import { publishRiftTelemetry } from './riftTelemetry';
 import {
   CAPTAINS,
   CAPTAIN_MAP,
@@ -138,7 +139,9 @@ export class OceanScene {
   private oceanTex!: THREE.CanvasTexture;
   private oceanBumpTex: THREE.CanvasTexture | null = null;
   private skyMesh!: THREE.Mesh;
+  private skyMat!: THREE.ShaderMaterial;
   private sunLight!: THREE.DirectionalLight;
+  private bestRunSec: number | null = null;
 
   // Shared debris assets + 3-zone render window
   private plasticGeo!: THREE.BufferGeometry;
@@ -716,6 +719,7 @@ export class OceanScene {
       depthWrite: false,
       uniforms: {
         sunDir: { value: sunDir },
+        uCycle: { value: 0 },
       },
       vertexShader: `
         varying vec3 vDir;
@@ -726,19 +730,25 @@ export class OceanScene {
       `,
       fragmentShader: `
         uniform vec3 sunDir;
+        uniform float uCycle;
         varying vec3 vDir;
         void main() {
           float h = clamp(vDir.y, 0.0, 1.0);
-          vec3 horizon = vec3(0.72, 0.92, 0.98);
-          vec3 zenith = vec3(0.08, 0.34, 0.68);
+          vec3 dayHorizon = vec3(0.72, 0.92, 0.98);
+          vec3 dayZenith = vec3(0.08, 0.34, 0.68);
+          vec3 goldHorizon = vec3(0.99, 0.72, 0.48);
+          vec3 goldZenith = vec3(0.18, 0.28, 0.56);
+          vec3 horizon = mix(dayHorizon, goldHorizon, uCycle);
+          vec3 zenith = mix(dayZenith, goldZenith, uCycle);
           vec3 col = mix(horizon, zenith, smoothstep(0.0, 0.72, h));
           float sun = max(dot(normalize(vDir), sunDir), 0.0);
-          col += vec3(1.0, 0.92, 0.72) * pow(sun, 10.0) * 0.48;
+          col += mix(vec3(1.0, 0.92, 0.72), vec3(1.0, 0.66, 0.36), uCycle) * pow(sun, 10.0) * (0.48 + 0.18 * uCycle);
           col += vec3(1.0, 0.97, 0.88) * smoothstep(0.996, 0.9992, sun) * 1.6;
           gl_FragColor = vec4(col, 1.0);
         }
       `,
     });
+    this.skyMat = skyMat;
     this.skyMesh = new THREE.Mesh(skyGeo, skyMat);
     this.scene.add(this.skyMesh);
 
@@ -1165,12 +1175,15 @@ export class OceanScene {
         if (data && slot) this.updateAllDebrisForZone(data, slot);
         this.clearedPctCache = 100;
         this.allZonesCleared = true;
+        const runSec = Math.round(this.sessionPlaySeconds);
+        if (this.bestRunSec === null || runSec < this.bestRunSec) this.bestRunSec = runSec;
         soundEngine.playRelic();
         this.onToast({
           title: 'All 15 Ocean Zones Restored!',
           subtitle: 'Coral reef ecosystem fully thriving!',
           tone: 'emerald',
         });
+        this.syncRiftTelemetry();
         this.saveGame();
         this.emitStats();
       }
@@ -1204,6 +1217,7 @@ export class OceanScene {
         subtitle: 'Buoy perimeter expanded into deeper waters.',
         tone: 'emerald',
       });
+      this.syncRiftTelemetry();
       this.saveGame();
       this.emitStats();
       return;
@@ -1433,6 +1447,8 @@ export class OceanScene {
     this.grantXp(kg * 3.0);
 
     soundEngine.playRecycle();
+    this.spawnTrailParticles(this.boatPos.x, 0.7, this.boatPos.z, DOCK_POS.x, DOCK_POS.z, 0x38bdf8, 6);
+    this.syncRiftTelemetry();
     this.onToast({
       title: `Recycled ${kg.toFixed(1)} kg Salvage`,
       subtitle: `+$${earned.toFixed(2)} (x${this.feverMult.toFixed(2)} Fever)`,
@@ -1763,6 +1779,7 @@ export class OceanScene {
   private boostFever(delta: number) {
     this.feverTimer = 10.0;
     this.feverMult = Math.min(3.0, Math.round((this.feverMult + delta) * 100) / 100);
+    soundEngine.playComboChime(this.feverMult);
   }
 
   private rollNewContract() {
@@ -2110,7 +2127,15 @@ export class OceanScene {
       }
       this.clearedPctCache = this.field.getZoneClearedPct(this.currentZone);
       soundEngine.playSkimPop(VESSEL_MAP[this.equippedVessel].isMotorized, this.skimCombo);
-      this.spawnParticles(this.boatPos.x, this.boatPos.z, 2, 0x38bdf8);
+      this.spawnTrailParticles(
+        this.boatPos.x + (Math.random() - 0.5) * 1.4,
+        0.2,
+        this.boatPos.z + (Math.random() - 0.5) * 1.4,
+        this.boatPos.x,
+        this.boatPos.z,
+        0x22d3ee,
+        3,
+      );
       this.checkZoneCompletion();
     } else {
       this.isSkimmingNow = false;
@@ -2200,6 +2225,10 @@ export class OceanScene {
       this.oceanBumpTex.offset.x = (-elapsed * 0.015) % 1;
       this.oceanBumpTex.offset.y = (elapsed * 0.018) % 1;
     }
+    if (this.skyMat) {
+      const cyc = 0.5 - 0.5 * Math.cos(((elapsed % 300) / 300) * Math.PI * 2);
+      this.skyMat.uniforms.uCycle.value = cyc;
+    }
 
     // Update live Harbor LED Billboard
     const activeFish = this.getActiveFishCount();
@@ -2266,6 +2295,55 @@ export class OceanScene {
       p.maxLife = 0.4 + Math.random() * 0.35;
       p.colorHex = colorHex;
     }
+  }
+
+  private spawnTrailParticles(
+    sx: number,
+    sy: number,
+    sz: number,
+    tx: number,
+    tz: number,
+    colorHex: number,
+    count = 4,
+  ) {
+    const dx = tx - sx;
+    const dz = tz - sz;
+    for (let i = 0; i < count; i++) {
+      const slot =
+        this.particleCount < this.MAX_PARTICLES
+          ? this.particleCount++
+          : Math.floor(Math.random() * this.MAX_PARTICLES);
+      const p = this.particles[slot];
+      const maxLife = 0.32 + i * 0.04;
+      p.x = sx + (Math.random() - 0.5) * 0.35;
+      p.y = sy + Math.random() * 0.25;
+      p.z = sz + (Math.random() - 0.5) * 0.35;
+      p.vx = dx / maxLife + (Math.random() - 0.5) * 0.6;
+      p.vy = 2.0 + Math.random() * 0.7;
+      p.vz = dz / maxLife + (Math.random() - 0.5) * 0.6;
+      p.life = 0;
+      p.maxLife = maxLife;
+      p.colorHex = colorHex;
+    }
+  }
+
+  private syncRiftTelemetry() {
+    const badges: string[] = [];
+    if (this.totalKgRecycled >= 10) badges.push('First Salvage');
+    if (this.hasDrone) badges.push('Skimmer Drone');
+    if (this.feverMult >= 2.0) badges.push('Fever x2');
+    if (this.currentZone >= 5) badges.push('Sector 5+');
+    if (this.allZonesCleared) badges.push('Reef Guardian');
+    publishRiftTelemetry({
+      gameId: 'tide-and-salvage',
+      title: 'Tide & Salvage',
+      scoreLabel: 'Kg Recycled',
+      scoreValue: Math.round(this.totalKgRecycled),
+      bestMilestone: this.currentZone,
+      bestRunSec: this.bestRunSec,
+      badges,
+      updatedAt: new Date().toISOString(),
+    });
   }
 
   private updateParticles(dt: number) {
