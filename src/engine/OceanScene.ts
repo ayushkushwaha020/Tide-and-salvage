@@ -171,12 +171,12 @@ export class OceanScene {
   private boatRig = new SalvageBoatRig();
   private drone = new SkimmerDrone();
   private povMode: PovMode = 'third';
-  private boatPos = new THREE.Vector3(0, 0, 7.5);
-  private camYaw = Math.PI;
+  private boatPos = new THREE.Vector3(-10.5, 0, 2.0);
+  private camYaw = 0.35;
   private camPitch = -0.26;
-  private boatYaw = Math.PI;
-  private camPosSmooth = new THREE.Vector3(0, 5.2, 16);
-  private camLookSmooth = new THREE.Vector3(0, 0.5, 7.5);
+  private boatYaw = 0.35;
+  private camPosSmooth = new THREE.Vector3(-13.2, 4.6, 8.8);
+  private camLookSmooth = new THREE.Vector3(-10.5, 0.5, 2.0);
 
   // Inputs & Lifecycle
   private keys = new Set<string>();
@@ -718,12 +718,12 @@ export class OceanScene {
     this.relics = generateRelics([], [], this.field);
     this.clearedPctCache = 0;
 
-    this.boatPos.set(0, 0, 7.5);
-    this.boatYaw = Math.PI;
-    this.camYaw = Math.PI;
+    this.boatPos.set(-10.5, 0, 2.0);
+    this.boatYaw = 0.35;
+    this.camYaw = 0.35;
     this.camPitch = -0.26;
-    this.camPosSmooth.set(0, 5.2, 16);
-    this.camLookSmooth.set(0, 0.5, 7.5);
+    this.camPosSmooth.set(-13.2, 4.6, 8.8);
+    this.camLookSmooth.set(-10.5, 0.5, 2.0);
 
     this.boatRig.setVessel(this.equippedVessel);
     for (const { group, beacon } of this.relicMeshes.values()) {
@@ -782,9 +782,16 @@ export class OceanScene {
           vec3 horizon = mix(dayHorizon, goldHorizon, uCycle);
           vec3 zenith = mix(dayZenith, goldZenith, uCycle);
           vec3 col = mix(horizon, zenith, smoothstep(0.0, 0.72, h));
+          // Volumetric-look layered voxel sky clouds
+          vec2 cloudUv = vDir.xz / max(0.14, vDir.y + 0.16);
+          float c1 = sin(cloudUv.x * 1.3 + uCycle * 1.1) * cos(cloudUv.y * 1.1 - uCycle * 0.7);
+          float c2 = sin(cloudUv.x * 2.9 - cloudUv.y * 2.2) * 0.45;
+          float cMask = smoothstep(0.30, 0.80, c1 * 0.65 + c2 * 0.35) * smoothstep(0.04, 0.24, h) * (1.0 - smoothstep(0.55, 0.9, h));
+          vec3 cCol = mix(vec3(0.98, 0.99, 1.0), vec3(1.0, 0.86, 0.74), uCycle);
+          col = mix(col, cCol, cMask * 0.56);
           float sun = max(dot(normalize(vDir), sunDir), 0.0);
-          col += mix(vec3(1.0, 0.92, 0.72), vec3(1.0, 0.66, 0.36), uCycle) * pow(sun, 10.0) * (0.48 + 0.18 * uCycle);
-          col += vec3(1.0, 0.97, 0.88) * smoothstep(0.996, 0.9992, sun) * 1.6;
+          col += mix(vec3(1.0, 0.92, 0.72), vec3(1.0, 0.66, 0.36), uCycle) * pow(sun, 9.0) * (0.52 + 0.2 * uCycle);
+          col += vec3(1.0, 0.97, 0.88) * smoothstep(0.995, 0.9992, sun) * 1.65;
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -830,9 +837,9 @@ export class OceanScene {
         color: 0x0c7890,
         map: this.oceanTex,
         bumpMap: this.oceanBumpTex,
-        bumpScale: 0.14,
-        specular: 0xbae6fd,
-        shininess: 82,
+        bumpScale: 0.09,
+        specular: 0x38bdf8,
+        shininess: 38,
       });
     }
 
@@ -880,18 +887,18 @@ export class OceanScene {
           vec3 murkyWater = vec3(0.06, 0.11, 0.07);
           gl_FragColor.rgb = mix(gl_FragColor.rgb, murkyWater, dirtFactor * 0.80);
 
-          float w1 = sin(wXZ.x * 0.55 + uTime * 1.6) * cos(wXZ.y * 0.55 - uTime * 1.3);
-          float w2 = sin((wXZ.x + wXZ.y) * 0.9 - uTime * 2.1);
-          float caustic = smoothstep(0.35, 0.95, 0.5 + 0.28 * w1 + 0.22 * w2);
+          float w1 = sin(wXZ.x * 0.48 + sin(wXZ.y * 0.31) + uTime * 1.45) * cos(wXZ.y * 0.44 - uTime * 1.15);
+          float w2 = sin((wXZ.x * 0.72 - wXZ.y * 0.64) + cos(wXZ.x * 0.35) - uTime * 1.9);
+          float caustic = smoothstep(0.32, 0.95, 0.5 + 0.28 * w1 + 0.22 * w2);
           vec3 viewDirW = normalize(cameraPosition - vOceanWorldPos);
           float fresnel = pow(1.0 - clamp(viewDirW.y, 0.0, 1.0), 3.0);
-          vec3 skyTint = mix(vec3(0.34, 0.68, 0.94), vec3(0.22, 0.27, 0.22), dirtFactor);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, skyTint, fresnel * (0.36 - 0.14 * dirtFactor));
-          gl_FragColor.rgb += vec3(0.08, 0.22, 0.28) * caustic * (0.34 * (1.0 - dirtFactor * 0.78));
-          vec3 waveN = normalize(vec3(w1 * 0.14, 1.0, w2 * 0.14));
+          vec3 skyTint = mix(vec3(0.30, 0.68, 0.94), vec3(0.20, 0.26, 0.20), dirtFactor);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, skyTint, fresnel * (0.34 - 0.14 * dirtFactor));
+          gl_FragColor.rgb += vec3(0.08, 0.26, 0.32) * caustic * (0.36 * (1.0 - dirtFactor * 0.78));
+          vec3 waveN = normalize(vec3(w1 * 0.11, 1.0, w2 * 0.11));
           vec3 halfV = normalize(uSunDir + viewDirW);
-          float sunGlint = pow(max(dot(waveN, halfV), 0.0), 48.0) * (0.45 + 0.55 * caustic);
-          gl_FragColor.rgb += vec3(1.0, 0.94, 0.78) * sunGlint * (0.42 * (1.0 - dirtFactor * 0.65));
+          float sunGlint = pow(max(dot(waveN, halfV), 0.0), 54.0) * (0.38 + 0.48 * caustic);
+          gl_FragColor.rgb += vec3(1.0, 0.95, 0.82) * sunGlint * (0.24 * (1.0 - dirtFactor * 0.7));
           float dockDist = rDist;
           float foamRing = smoothstep(0.65, 0.0, abs(dockDist - 4.9 + sin(atan(wXZ.y, wXZ.x) * 8.0 + uTime * 2.0) * 0.16));
           gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.75, 0.92, 1.0), foamRing * 0.38);
@@ -1338,9 +1345,9 @@ export class OceanScene {
   public requestPlay(preferTouch = false) {
     soundEngine.unlock();
     this.hasInteracted = true;
+    this.touchPlayActive = true;
+    this.emitStats();
     if (preferTouch || this.isTouchDevice || typeof this.renderer.domElement.requestPointerLock !== 'function') {
-      this.touchPlayActive = true;
-      this.emitStats();
       return;
     }
     try {
@@ -1546,6 +1553,7 @@ export class OceanScene {
       return;
     }
     const kg = this.holdKg;
+    this.boostFever(0.28);
     const price = this.getEffectivePricePerKg();
     const lighthouseBonus = (this.dockUpgrades.lighthouseBeacon || 0) * 12;
     const avgRareMult = kg > 0 ? 1 + this.holdBonusKg / kg : 1;
@@ -1556,7 +1564,6 @@ export class OceanScene {
     this.cash += earned;
     this.totalEarned += earned;
     this.totalKgRecycled += kg;
-    this.boostFever(0.28);
     this.advanceContract('recycle', kg);
     this.grantXp(kg * 3.0);
 
@@ -1574,7 +1581,19 @@ export class OceanScene {
   }
 
   public triggerOverdrive() {
-    if ((this.skills.skim_overdrive || 0) < 1) return;
+    if ((this.skills.skim_overdrive || 0) < 1) {
+      if (this.overdriveCooldown > 0 || this.overdriveActive > 0) return;
+      this.overdriveActive = 6;
+      this.overdriveCooldown = 18;
+      soundEngine.playOverdrive();
+      this.onToast({
+        title: 'HYDRO SURGE BOOST!',
+        subtitle: '+65% skim burst for 6s (Unlock Turbine Overdrive in Skills [J]!)',
+        tone: 'cyan',
+      });
+      this.emitStats();
+      return;
+    }
     if (this.overdriveCooldown > 0 || this.overdriveActive > 0) return;
     this.overdriveActive = 12;
     this.overdriveCooldown = 32;
@@ -1904,7 +1923,7 @@ export class OceanScene {
     const craneMult = 1 + (this.dockUpgrades.compactorCrane || 0) * 0.22;
     const scale = (1 + (this.currentZone - 1) * 0.38) * craneMult;
     if (roll === 1) {
-      const tgtKg = Math.round((12 + this.currentZone * 5) * 10) / 10;
+      const tgtKg = Math.round((5 + this.currentZone * 3) * 10) / 10;
       this.activeContract = {
         id: `mc_${this.contractCounter}`,
         kind: 'skim',
@@ -1916,7 +1935,7 @@ export class OceanScene {
         rewardXp: 25,
       };
     } else if (roll === 2) {
-      const tgtRec = Math.round((10 + this.currentZone * 4) * 10) / 10;
+      const tgtRec = Math.round((4.5 + this.currentZone * 2.5) * 10) / 10;
       this.activeContract = {
         id: `mc_${this.contractCounter}`,
         kind: 'recycle',
@@ -2393,7 +2412,7 @@ export class OceanScene {
     const cleanProgress = (this.currentZone - 1 + this.clearedPctCache / 100) / TOTAL_ZONES;
     const activeCoral = Math.min(
       coralTotal,
-      Math.max(18, Math.round(cleanProgress * coralTotal * 1.15)),
+      Math.max(48, Math.round(cleanProgress * coralTotal * 1.25)),
     );
     if (activeCoral !== this.lastActiveCoral) {
       this.lastActiveCoral = activeCoral;

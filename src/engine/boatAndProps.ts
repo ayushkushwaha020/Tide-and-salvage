@@ -914,16 +914,16 @@ export function buildOceanEnvironment(scene: THREE.Scene): OceanEnvironmentProps
   const coralColors = [0xf472b6, 0xfb7185, 0xc084fc, 0x2dd4bf, 0xfbbf24];
   for (let i = 0; i < coralCount; i++) {
     const a = i * 2.39996 + 0.4;
-    const r = 9.5 + (i / coralCount) * 145;
+    const r = 8.2 + (i / coralCount) * 76;
     const x = Math.cos(a) * r;
     const z = Math.sin(a) * r;
-    const sc = 0.7 + (i % 5) * 0.25;
+    const sc = 0.85 + (i % 5) * 0.28;
     coralCoords.push({ x, z, scale: sc });
     cCol.setHex(coralColors[i % coralColors.length]);
     coralMesh.setColorAt(i, cCol);
-    dummy.position.set(x, -0.06, z);
+    dummy.position.set(x, 0.14 + (i % 3) * 0.06, z);
     dummy.rotation.set(0, i * 0.5, 0);
-    dummy.scale.set(sc, sc * 0.85, sc);
+    dummy.scale.set(sc, sc * 0.95, sc);
     dummy.updateMatrix();
     coralMesh.setMatrixAt(i, dummy.matrix);
   }

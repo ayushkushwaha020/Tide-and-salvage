@@ -91,6 +91,7 @@ export function App() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<OceanScene | null>(null);
   const toastIdRef = useRef(1);
+  const resumeAfterModalRef = useRef(false);
 
   const [stats, setStats] = useState<GameStatsSnapshot>(INITIAL_STATS);
   const [liveTouchDevice, setLiveTouchDevice] = useState<boolean>(INITIAL_STATS.isTouchDevice);
@@ -128,7 +129,18 @@ export function App() {
       const game = new OceanScene(mountRef.current, {
         onStatsUpdate: setStats,
         onToast: pushToast,
-        onOpenModal: (next) => setModal((prev) => (prev === next ? null : next)),
+        onOpenModal: (next) => {
+          setModal((prev) => {
+            if (prev === next) {
+              if (resumeAfterModalRef.current) {
+                resumeAfterModalRef.current = false;
+                sceneRef.current?.requestPlay(liveTouchDevice);
+              }
+              return null;
+            }
+            return next;
+          });
+        },
         onToggleMute: () => {
           const next = !soundEngine.isMuted();
           soundEngine.setMuted(next);
@@ -182,13 +194,21 @@ export function App() {
     };
   }, []);
 
+  const closeModal = useCallback(() => {
+    setModal(null);
+    if (resumeAfterModalRef.current) {
+      resumeAfterModalRef.current = false;
+      sceneRef.current?.requestPlay(liveTouchDevice);
+    }
+  }, [liveTouchDevice]);
+
   useEffect(() => {
     const onEsc = (e: KeyboardEvent) => {
-      if (e.code === 'Escape' && modal !== null) setModal(null);
+      if (e.code === 'Escape' && modal !== null) closeModal();
     };
     window.addEventListener('keydown', onEsc);
     return () => window.removeEventListener('keydown', onEsc);
-  }, [modal]);
+  }, [modal, closeModal]);
 
   const handleToggleFullscreen = async () => {
     const doc = document as Document & {
@@ -291,10 +311,12 @@ export function App() {
         onEnterOcean={() => sceneRef.current?.requestPlay(liveTouchDevice)}
         onExitPlay={() => sceneRef.current?.exitPlay()}
         onOpenShop={() => {
+          resumeAfterModalRef.current = stats.isPlaying;
           sceneRef.current?.exitPlay();
           setModal('shop');
         }}
         onOpenJournal={() => {
+          resumeAfterModalRef.current = stats.isPlaying;
           sceneRef.current?.exitPlay();
           setModal('journal');
         }}
@@ -317,7 +339,7 @@ export function App() {
       {modal === 'shop' && (
         <ShopModal
           stats={{ ...stats, isTouchDevice: liveTouchDevice }}
-          onClose={() => setModal(null)}
+          onClose={closeModal}
           onSelectCaptain={(id: CaptainId) => sceneRef.current?.setCaptain(id)}
           onBuyOrEquipVessel={(id: VesselId) => sceneRef.current?.buyOrEquipVessel(id)}
           onBuyUpgrade={(id: UpgradeId) => sceneRef.current?.buyUpgrade(id)}
@@ -332,7 +354,7 @@ export function App() {
       {modal === 'journal' && (
         <JournalModal
           stats={{ ...stats, isTouchDevice: liveTouchDevice }}
-          onClose={() => setModal(null)}
+          onClose={closeModal}
           onBuySkill={(id: string) => sceneRef.current?.buySkill(id)}
           onRespecSkills={() => sceneRef.current?.respecSkills()}
         />
