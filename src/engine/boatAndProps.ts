@@ -8,6 +8,14 @@ import {
   createMinecraftPlankTexture,
   DockDisplayBoard,
 } from './proceduralTextures';
+import {
+  buildBowSkimmerReel,
+  buildCaptainSalvageGaff,
+  buildShipsHelmWheel,
+  buildSternPropeller,
+  createMarineGearMaterials,
+  getVesselAccentColor,
+} from './vesselGearModels';
 
 function createUniformTexture(baseHex: number, accentHex: number): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -201,6 +209,12 @@ export class SalvageBoatRig {
     const armRM = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.44, 0.15), coatMat);
     armRM.position.y = -0.2;
     this.captainArmR.add(armRM);
+    if (isSkiff) {
+      const gaff = buildCaptainSalvageGaff(createMarineGearMaterials(0xf59e0b));
+      gaff.position.set(0, -0.4, -0.04);
+      gaff.scale.setScalar(0.88);
+      this.captainArmR.add(gaff);
+    }
 
     this.captainGroup.add(this.captainArmL, this.captainArmR);
     this.hullGroup.add(this.captainGroup);
@@ -256,11 +270,6 @@ export class SalvageBoatRig {
       }
       const oakMat = new THREE.MeshLambertMaterial({ map: this.mcPlankTex });
       const darkOakMat = new THREE.MeshLambertMaterial({ color: 0x4a2c11 });
-      const ironMat = new THREE.MeshPhongMaterial({
-        color: 0x94a3b8,
-        shininess: 70,
-        specular: 0xe2e8f0,
-      });
 
       // Floor planks
       const floor = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.14, 2.25), darkOakMat);
@@ -305,17 +314,14 @@ export class SalvageBoatRig {
         this.hullGroup.add(bench);
       }
 
-      // Fixed bow iron-framed skimmer net bar + small spinning roller below it
-      const netFrame = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.08, 0.12), ironMat);
-      netFrame.position.set(0, 0.26, -1.66);
-      const bowRoller = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.06, 0.06, 1.24, 8),
-        darkOakMat,
-      );
-      bowRoller.rotation.z = Math.PI / 2;
-      bowRoller.position.set(0, 0.14, -1.68);
-      this.hullGroup.add(netFrame, bowRoller);
-      this.intakeRotor = bowRoller;
+      const gearMats = createMarineGearMaterials(0xf59e0b);
+      // Multi-vane PBR bow skimmer paddlewheel drum + side guide fins
+      const netFrame = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.08, 0.14), gearMats.steel);
+      netFrame.position.set(0, 0.28, -1.66);
+      const skiffSkimmer = buildBowSkimmerReel(1.24, 0.13, gearMats, true);
+      skiffSkimmer.mount.position.set(0, 0.14, -1.72);
+      this.hullGroup.add(netFrame, skiffSkimmer.mount);
+      this.intakeRotor = skiffSkimmer.rotor;
 
       // Twin animated Minecraft wooden oars (pivoting from gunwale oarlocks)
       const buildOar = (side: -1 | 1) => {
@@ -347,19 +353,22 @@ export class SalvageBoatRig {
     }
 
     const def = VESSEL_MAP[vesselId];
-    const hullMat = new THREE.MeshPhongMaterial({
+    const gearMats = createMarineGearMaterials(getVesselAccentColor(vesselId));
+    const hullMat = new THREE.MeshStandardMaterial({
       color: def.color,
-      shininess: 48,
-      specular: 0x334155,
+      metalness: 0.55,
+      roughness: 0.28,
+      envMapIntensity: 1.25,
     });
-    const deckMat = new THREE.MeshLambertMaterial({ color: 0xf1f5f9 });
-    const trimMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
-    const glassMat = new THREE.MeshPhongMaterial({
+    const deckMat = gearMats.nonSkid;
+    const trimMat = gearMats.gunmetal;
+    const glassMat = new THREE.MeshStandardMaterial({
       color: 0x0ea5e9,
-      shininess: 120,
-      specular: 0xe0f2fe,
+      metalness: 0.35,
+      roughness: 0.08,
+      envMapIntensity: 1.65,
     });
-    const accentMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+    const accentMat = gearMats.hazard;
     const portLightMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
     const starLightMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
     const buoyRingMat = new THREE.MeshLambertMaterial({ color: 0xf97316 });
@@ -535,16 +544,20 @@ export class SalvageBoatRig {
       this.hullGroup.add(pad, padRing, solarWing);
     }
 
-    // Bow skimmer intake drum
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.42 * scale, 10), trimMat);
-    bar.rotation.z = Math.PI / 2;
-    bar.position.set(0, 0.2, -1.35 * scale);
-    this.hullGroup.add(bar);
-    this.intakeRotor = bar;
+    // Ship's brass helm wheel ahead of captain on wheelhouse bridge
+    const helm = buildShipsHelmWheel(gearMats);
+    helm.position.set(0, 0.45 * scale, 0.36 * scale);
+    this.hullGroup.add(helm);
 
-    // Stern outboard propeller
-    const prop = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.09, 0.07), accentMat);
-    prop.position.set(0, 0.1, 1.52 * scale);
+    // Multi-vane PBR bow skimmer intake reel + side funnel deflectors
+    const skimmer = buildBowSkimmerReel(1.42 * scale, 0.16 * scale, gearMats, false);
+    skimmer.mount.position.set(0, 0.2, -1.48 * scale);
+    this.hullGroup.add(skimmer.mount);
+    this.intakeRotor = skimmer.rotor;
+
+    // 3-Blade pitched bronze stern propeller + cone hub
+    const prop = buildSternPropeller(scale, gearMats);
+    prop.position.set(0, 0.1, 1.56 * scale);
     this.hullGroup.add(prop);
     this.sternProp = prop;
 

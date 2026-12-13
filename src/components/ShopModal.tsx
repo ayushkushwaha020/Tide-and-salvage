@@ -18,6 +18,7 @@ import {
   VesselId,
 } from '../types/game';
 import { Anchor, Bot, Check, Compass, Lock, Ship, User, Wrench, X } from 'lucide-react';
+import { VesselIcon } from './VesselIcon';
 
 interface ShopModalProps {
   stats: GameStatsSnapshot;
@@ -181,21 +182,34 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                         : 'border-slate-800 bg-slate-900/60'
                     }`}
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="inline-block h-2.5 w-2.5 rounded-full"
-                          style={{ backgroundColor: v.color }}
-                        />
-                        <span className="font-semibold text-slate-100">{v.name}</span>
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border bg-slate-950/90 shadow-inner"
+                        style={{ borderColor: `${v.color}55` }}
+                      >
+                        <VesselIcon vesselId={v.id} className="h-8 w-8" />
                       </div>
-                      <p className="mt-0.5 text-xs text-slate-400">{v.tagline}</p>
-                      <div className="mt-1.5 flex flex-wrap gap-3 text-[11px] text-slate-300">
-                        <span>{v.skimKgPerSec.toFixed(1)} kg/s</span>
-                        <span>•</span>
-                        <span>{v.skimRadius.toFixed(1)}m boom</span>
-                        <span>•</span>
-                        <span>{v.speed.toFixed(1)} m/s</span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-slate-100">{v.name}</span>
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                              v.isMotorized
+                                ? 'bg-cyan-500/15 text-cyan-300'
+                                : 'bg-amber-500/10 text-amber-300/90'
+                            }`}
+                          >
+                            {v.isMotorized ? 'Motorized' : 'Manual'}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-400">{v.tagline}</p>
+                        <div className="mt-1.5 flex flex-wrap gap-3 text-[11px] text-slate-300">
+                          <span>{v.skimKgPerSec.toFixed(1)} kg/s</span>
+                          <span>•</span>
+                          <span>{v.skimRadius.toFixed(1)}m boom</span>
+                          <span>•</span>
+                          <span>{v.speed.toFixed(1)} m/s</span>
+                        </div>
                       </div>
                     </div>
                     <button

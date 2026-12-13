@@ -142,6 +142,7 @@ export class OceanScene {
   private skyMesh!: THREE.Mesh;
   private skyMat!: THREE.ShaderMaterial;
   private sunLight!: THREE.DirectionalLight;
+  private envRT: THREE.WebGLRenderTarget | null = null;
   private bestRunSec: number | null = null;
 
   // Shared debris assets + 3-zone render window
@@ -822,6 +823,31 @@ export class OceanScene {
     this.scene.add(sun);
     this.scene.add(sun.target);
     this.sunLight = sun;
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const envScene = new THREE.Scene();
+    const envSky = new THREE.Mesh(
+      new THREE.SphereGeometry(20, 16, 12),
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        vertexShader: `varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+        fragmentShader: `
+          varying vec3 vP;
+          void main(){
+            vec3 sky = mix(vec3(0.84, 0.94, 1.0), vec3(0.18, 0.56, 0.94), clamp(vP.y * 1.4, 0.0, 1.0));
+            vec3 sea = vec3(0.06, 0.36, 0.48);
+            gl_FragColor = vec4(vP.y >= 0.0 ? sky : mix(vec3(0.55, 0.82, 0.92), sea, clamp(-vP.y * 2.0, 0.0, 1.0)), 1.0);
+          }
+        `,
+      }),
+    );
+    envScene.add(envSky);
+    this.envRT = pmrem.fromScene(envScene, 0.04);
+    this.scene.environment = this.envRT.texture;
+    this.scene.environmentIntensity = 0.78;
+    envSky.geometry.dispose();
+    (envSky.material as THREE.Material).dispose();
+    pmrem.dispose();
 
     const oceanGeo = new THREE.PlaneGeometry(900, 900, 1, 1);
     oceanGeo.rotateX(-Math.PI / 2);
@@ -1837,6 +1863,8 @@ export class OceanScene {
       disposeObjectTree(beacon);
     }
     this.relicMeshes.clear();
+    this.envRT?.dispose();
+    this.envRT = null;
     this.boatRig.dispose();
     this.drone.dispose();
     for (const d of this.extraDrones) d.dispose();

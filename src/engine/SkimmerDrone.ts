@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { DOCK_POS } from './oceanField';
+import { buildBowSkimmerReel, createMarineGearMaterials } from './vesselGearModels';
 
 export type DroneState = 'idle' | 'to_boat' | 'to_dock' | 'returning_bonus';
 
@@ -25,30 +26,46 @@ export class SkimmerDrone {
   }
 
   private buildMesh() {
-    const hullMat = new THREE.MeshLambertMaterial({ color: 0x06b6d4 });
-    const darkMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
+    const mats = createMarineGearMaterials(0x22d3ee);
+    const hullMat = new THREE.MeshStandardMaterial({
+      color: 0x06b6d4,
+      metalness: 0.65,
+      roughness: 0.26,
+      envMapIntensity: 1.3,
+    });
 
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.28, 1.3), hullMat);
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.24, 1.24), hullMat);
     hull.position.y = 0.14;
     hull.castShadow = true;
     this.root.add(hull);
 
-    const pod = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.22, 0.55), darkMat);
-    pod.position.set(0, 0.36, -0.2);
+    for (const sx of [-0.48, 0.48]) {
+      const sponson = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 1.18, 8), mats.gunmetal);
+      sponson.rotation.x = Math.PI / 2;
+      sponson.position.set(sx, 0.12, 0);
+      this.root.add(sponson);
+    }
+
+    const pod = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.2, 0.5), mats.nonSkid);
+    pod.position.set(0, 0.34, -0.15);
     this.root.add(pod);
+
+    const miniReel = buildBowSkimmerReel(0.74, 0.09, mats, false);
+    miniReel.mount.position.set(0, 0.12, -0.72);
+    this.root.add(miniReel.mount);
 
     this.beaconMesh = new THREE.Mesh(
       new THREE.SphereGeometry(0.09, 8, 8),
       new THREE.MeshBasicMaterial({ color: 0x34d399 }),
     );
-    this.beaconMesh.position.set(0, 0.52, 0.32);
+    this.beaconMesh.position.set(0, 0.5, 0.32);
     this.root.add(this.beaconMesh);
 
     this.cargoMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.48, 0.22, 0.45),
-      new THREE.MeshLambertMaterial({ color: 0xfacc15 }),
+      new THREE.BoxGeometry(0.46, 0.22, 0.44),
+      mats.hazard,
     );
-    this.cargoMesh.position.set(0, 0.44, -0.2);
+    this.cargoMesh.position.set(0, 0.42, -0.15);
     this.cargoMesh.visible = false;
     this.root.add(this.cargoMesh);
   }
