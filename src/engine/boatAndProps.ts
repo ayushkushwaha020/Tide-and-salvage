@@ -83,6 +83,8 @@ export class SalvageBoatRig {
   private captainArmL = new THREE.Group();
   private captainArmR = new THREE.Group();
   private captainHead = new THREE.Group();
+  private captainCoatSegs: THREE.Group[] = [];
+  private wakeMesh: THREE.Mesh | null = null;
   private cargoPile!: THREE.Mesh;
   private boomRing!: THREE.Mesh;
   private intakeRotor: THREE.Object3D | null = null;
@@ -120,12 +122,31 @@ export class SalvageBoatRig {
     this.captainTex = createUniformTexture(def.coatColor, def.accentColor);
     this.captainSkinTex = createSkinPixelTexture(def.skinColor);
 
-    const coatMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: this.captainTex });
-    const skinMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: this.captainSkinTex });
-    const pantsMat = new THREE.MeshLambertMaterial({ color: def.pantsColor });
-    const hatMat = new THREE.MeshLambertMaterial({ color: def.hatColor });
-    const accentMat = new THREE.MeshLambertMaterial({ color: def.accentColor });
-    const bootMat = new THREE.MeshLambertMaterial({ color: 0x292524 });
+    const applyRim = (mat: THREE.MeshStandardMaterial, rimHex: number, strength = 0.65) => {
+      const col = new THREE.Color(rimHex);
+      mat.customProgramCacheKey = () => `tas-rim-${rimHex}-${strength.toFixed(2)}`;
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uRimColor = { value: col };
+        shader.uniforms.uRimStrength = { value: strength };
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <common>',
+            `#include <common>\nuniform vec3 uRimColor;\nuniform float uRimStrength;`,
+          )
+          .replace(
+            '#include <dithering_fragment>',
+            `float f = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 2.6);\ngl_FragColor.rgb += uRimColor * f * uRimStrength;\n#include <dithering_fragment>`,
+          );
+      };
+    };
+
+    const coatMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: this.captainTex, roughness: 0.58, metalness: 0.1 });
+    applyRim(coatMat, 0x38bdf8, 0.72);
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: this.captainSkinTex, roughness: 0.72 });
+    const pantsMat = new THREE.MeshStandardMaterial({ color: def.pantsColor, roughness: 0.74 });
+    const hatMat = new THREE.MeshStandardMaterial({ color: def.hatColor, roughness: 0.45, metalness: 0.2 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: def.accentColor, roughness: 0.4, metalness: 0.35 });
+    const bootMat = new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.6, metalness: 0.2 });
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
     const whiteMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
 
@@ -135,86 +156,112 @@ export class SalvageBoatRig {
       : 0.96;
     this.captainGroup.position.set(0, isSkiff ? 0.28 : 0.62 * scale, isSkiff ? 0.36 : 0.85 * scale);
 
-    for (const lx of [-0.12, 0.12]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.42, 0.18), pantsMat);
-      leg.position.set(lx, 0.22, 0);
-      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, 0.24), bootMat);
-      boot.position.set(lx, 0.05, -0.02);
-      this.captainGroup.add(leg, boot);
+    for (const lx of [-0.13, 0.13]) {
+      const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.16, 4, 8), pantsMat);
+      thigh.position.set(lx, 0.26, 0);
+      const boot = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.1, 4, 8), bootMat);
+      boot.rotation.x = Math.PI / 2;
+      boot.position.set(lx, 0.07, -0.02);
+      this.captainGroup.add(thigh, boot);
     }
 
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.5, 0.26), coatMat);
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.22, 6, 10), coatMat);
+    torso.scale.set(1.08, 1, 0.68);
     torso.position.set(0, 0.68, 0);
     torso.castShadow = true;
     this.captainGroup.add(torso);
 
+    // Flowing Sea-Wind Oilskin Coat-Tail Ribbon (2 articulated segments)
+    let cParent: THREE.Object3D = this.captainGroup;
+    this.captainCoatSegs = [];
+    for (let s = 0; s < 2; s++) {
+      const seg = new THREE.Group();
+      seg.position.set(0, s === 0 ? 0.62 : -0.22, s === 0 ? 0.16 : 0);
+      const flap = new THREE.Mesh(new THREE.BoxGeometry(0.36 - s * 0.05, 0.24, 0.03), accentMat);
+      flap.position.y = -0.11;
+      seg.add(flap);
+      cParent.add(seg);
+      this.captainCoatSegs.push(seg);
+      cParent = seg;
+    }
+
     this.captainHead = new THREE.Group();
     this.captainHead.position.set(0, 0.94, 0);
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.34), skinMat);
-    head.position.y = 0.17;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), skinMat);
+    head.scale.set(0.95, 1.06, 0.98);
+    head.position.y = 0.18;
     head.castShadow = true;
     this.captainHead.add(head);
 
     if (def.headStyle === 'helmet') {
-      const dome = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.4, 0.42), hatMat);
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), hatMat);
       dome.position.y = 0.19;
       const glass = new THREE.Mesh(
-        new THREE.BoxGeometry(0.26, 0.18, 0.06),
+        new THREE.CylinderGeometry(0.13, 0.13, 0.06, 12),
         new THREE.MeshBasicMaterial({ color: 0x22d3ee }),
       );
-      glass.position.set(0, 0.19, -0.22);
+      glass.rotation.x = Math.PI / 2;
+      glass.position.set(0, 0.19, -0.2);
       this.captainHead.add(dome, glass);
     } else {
-      for (const ex of [-0.08, 0.08]) {
-        const ew = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.055, 0.03), whiteMat);
-        ew.position.set(ex, 0.2, -0.17);
-        const ep = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.045, 0.035), eyeMat);
-        ep.position.set(ex, 0.2, -0.175);
+      for (const ex of [-0.075, 0.075]) {
+        const ew = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.05, 0.03), whiteMat);
+        ew.position.set(ex, 0.2, -0.16);
+        const ep = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.042, 0.035), eyeMat);
+        ep.position.set(ex, 0.2, -0.165);
         this.captainHead.add(ew, ep);
       }
       if (def.headStyle === 'souwester') {
-        const brim = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 0.48), hatMat);
-        brim.position.set(0, 0.36, 0.02);
-        const crown = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.32), hatMat);
-        crown.position.y = 0.43;
+        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.05, 12), hatMat);
+        brim.position.set(0, 0.34, 0.02);
+        const crown = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), hatMat);
+        crown.scale.set(1, 0.72, 1);
+        crown.position.y = 0.39;
         this.captainHead.add(brim, crown);
       } else if (def.headStyle === 'cap') {
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.13, 0.36), hatMat);
-        cap.position.y = 0.37;
-        const bill = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.04, 0.18), accentMat);
-        bill.position.set(0, 0.33, -0.22);
-        const shades = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.08, 0.06), eyeMat);
-        shades.position.set(0, 0.2, -0.18);
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(0.185, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), hatMat);
+        cap.position.y = 0.26;
+        const bill = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.035, 0.16), accentMat);
+        bill.position.set(0, 0.31, -0.2);
+        const shades = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.07, 0.05), eyeMat);
+        shades.position.set(0, 0.2, -0.17);
         this.captainHead.add(cap, bill, shades);
       } else {
-        const beard = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.14, 0.18), bootMat);
-        beard.position.set(0, 0.06, -0.12);
+        const beard = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.22, 6), bootMat);
+        beard.rotation.x = Math.PI;
+        beard.position.set(0, 0.02, -0.12);
         const tricornBase = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.08, 3), hatMat);
-        tricornBase.position.y = 0.38;
-        const tricornTrim = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.12, 0.28), accentMat);
-        tricornTrim.position.y = 0.42;
+        tricornBase.position.y = 0.37;
+        const tricornTrim = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), accentMat);
+        tricornTrim.position.y = 0.4;
         this.captainHead.add(beard, tricornBase, tricornTrim);
       }
     }
     this.captainGroup.add(this.captainHead);
 
-    this.captainArmL = new THREE.Group();
-    this.captainArmL.position.set(-0.3, 0.88, 0);
-    const armLM = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.44, 0.15), coatMat);
-    armLM.position.y = -0.2;
-    this.captainArmL.add(armLM);
+    const makeCaptainArm = (xOffset: number, attachGaff: boolean) => {
+      const arm = new THREE.Group();
+      arm.position.set(xOffset, 0.86, 0);
+      const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.14, 4, 8), coatMat);
+      upper.position.y = -0.12;
+      const elbow = new THREE.Group();
+      elbow.position.y = -0.22;
+      elbow.rotation.x = -0.45;
+      const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.14, 4, 8), accentMat);
+      forearm.position.y = -0.11;
+      elbow.add(forearm);
+      if (attachGaff) {
+        const gaff = buildCaptainSalvageGaff(createMarineGearMaterials(0xf59e0b));
+        gaff.position.set(0, -0.22, -0.04);
+        gaff.scale.setScalar(0.88);
+        elbow.add(gaff);
+      }
+      arm.add(upper, elbow);
+      return arm;
+    };
 
-    this.captainArmR = new THREE.Group();
-    this.captainArmR.position.set(0.3, 0.88, 0);
-    const armRM = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.44, 0.15), coatMat);
-    armRM.position.y = -0.2;
-    this.captainArmR.add(armRM);
-    if (isSkiff) {
-      const gaff = buildCaptainSalvageGaff(createMarineGearMaterials(0xf59e0b));
-      gaff.position.set(0, -0.4, -0.04);
-      gaff.scale.setScalar(0.88);
-      this.captainArmR.add(gaff);
-    }
+    this.captainArmL = makeCaptainArm(-0.29, false);
+    this.captainArmR = makeCaptainArm(0.29, isSkiff);
 
     this.captainGroup.add(this.captainArmL, this.captainArmR);
     this.hullGroup.add(this.captainGroup);
@@ -569,6 +616,44 @@ export class SalvageBoatRig {
     this.cargoPile.position.set(0, 0.48, -0.35 * scale);
     this.cargoPile.visible = false;
     this.hullGroup.add(this.cargoPile);
+
+    // Animated GLSL Sea-Foam Wake Plume behind stern
+    const wakeGeo = new THREE.PlaneGeometry(1.4 * scale, 2.8 * scale, 1, 1);
+    wakeGeo.rotateX(-Math.PI / 2);
+    this.wakeMesh = new THREE.Mesh(
+      wakeGeo,
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        uniforms: {
+          uTime: { value: 0 },
+          uSpeed: { value: 0 },
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uSpeed;
+          varying vec2 vUv;
+          void main() {
+            float vCone = smoothstep(0.0, 0.35, 1.0 - abs(vUv.x - 0.5) * 2.0 / (0.35 + vUv.y * 0.65));
+            float ripple = 0.5 + 0.5 * sin(vUv.y * 18.0 - uTime * 14.0);
+            float lenFade = (1.0 - vUv.y) * smoothstep(0.0, 0.14, vUv.y);
+            float a = vCone * lenFade * (0.25 + ripple * 0.45) * clamp(uSpeed, 0.0, 1.0) * 0.72;
+            gl_FragColor = vec4(0.78, 0.96, 1.0, a);
+          }
+        `,
+      }),
+    );
+    this.wakeMesh.position.set(0, 0.05, 2.75 * scale);
+    this.hullGroup.add(this.wakeMesh);
+
     this.rebuildCaptain();
   }
 
@@ -611,6 +696,18 @@ export class SalvageBoatRig {
       this.captainArmR.rotation.x = -0.55 - steer * 0.35;
     }
     this.captainHead.rotation.y = THREE.MathUtils.clamp(-opts.turnRate * 0.35, -0.4, 0.4);
+    for (let i = 0; i < this.captainCoatSegs.length; i++) {
+      const freq = opts.speedNorm > 0 ? 8.5 : 3.0;
+      const lift = opts.speedNorm > 0 ? 0.38 : 0.12;
+      this.captainCoatSegs[i].rotation.x = lift + i * 0.08 + Math.sin(elapsed * freq - i * 0.8) * 0.16;
+    }
+    if (this.wakeMesh) {
+      const wMat = this.wakeMesh.material as THREE.ShaderMaterial;
+      if (wMat.uniforms?.uTime) {
+        wMat.uniforms.uTime.value = elapsed;
+        wMat.uniforms.uSpeed.value = opts.speedNorm > 0.05 ? 1.0 : 0.12;
+      }
+    }
 
     if (opts.holdRatio > 0.02) {
       this.cargoPile.visible = true;

@@ -15,6 +15,8 @@ export class SkimmerDrone {
 
   private cargoMesh!: THREE.Mesh;
   private beaconMesh!: THREE.Mesh;
+  private scannerHead: THREE.Mesh | null = null;
+  private miniRotor: THREE.Group | null = null;
   private pos = new THREE.Vector3(DOCK_POS.x + 2.5, 0, DOCK_POS.z + 2.5);
   private readonly dockTarget = new THREE.Vector3(DOCK_POS.x + 2.2, 0, DOCK_POS.z + 2.2);
   private readonly boatTarget = new THREE.Vector3();
@@ -34,38 +36,43 @@ export class SkimmerDrone {
       envMapIntensity: 1.3,
     });
 
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.24, 1.24), hullMat);
-    hull.position.y = 0.14;
+    const hull = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.65, 6, 10), hullMat);
+    hull.rotation.x = Math.PI / 2;
+    hull.scale.set(1.25, 1, 0.62);
+    hull.position.y = 0.16;
     hull.castShadow = true;
     this.root.add(hull);
 
-    for (const sx of [-0.48, 0.48]) {
-      const sponson = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 1.18, 8), mats.gunmetal);
+    for (const sx of [-0.46, 0.46]) {
+      const sponson = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.95, 4, 8), mats.gunmetal);
       sponson.rotation.x = Math.PI / 2;
       sponson.position.set(sx, 0.12, 0);
       this.root.add(sponson);
     }
 
-    const pod = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.2, 0.5), mats.nonSkid);
-    pod.position.set(0, 0.34, -0.15);
+    const pod = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), mats.nonSkid);
+    pod.scale.set(1.05, 0.68, 1.15);
+    pod.position.set(0, 0.32, -0.15);
     this.root.add(pod);
+    this.scannerHead = pod;
 
     const miniReel = buildBowSkimmerReel(0.74, 0.09, mats, false);
     miniReel.mount.position.set(0, 0.12, -0.72);
+    this.miniRotor = miniReel.rotor;
     this.root.add(miniReel.mount);
 
     this.beaconMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.09, 8, 8),
+      new THREE.OctahedronGeometry(0.09, 0),
       new THREE.MeshBasicMaterial({ color: 0x34d399 }),
     );
-    this.beaconMesh.position.set(0, 0.5, 0.32);
+    this.beaconMesh.position.set(0, 0.52, 0.32);
     this.root.add(this.beaconMesh);
 
     this.cargoMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.46, 0.22, 0.44),
+      new THREE.DodecahedronGeometry(0.24, 0),
       mats.hazard,
     );
-    this.cargoMesh.position.set(0, 0.42, -0.15);
+    this.cargoMesh.position.set(0, 0.44, -0.15);
     this.cargoMesh.visible = false;
     this.root.add(this.cargoMesh);
   }
@@ -136,6 +143,8 @@ export class SkimmerDrone {
     if (!opts.enabled) return;
 
     this.boatTarget.set(opts.boatX, 0, opts.boatZ);
+    if (this.miniRotor) this.miniRotor.rotation.x += dt * 12;
+    if (this.scannerHead) this.scannerHead.rotation.y = Math.sin(elapsed * 2.4) * 0.35;
     (this.beaconMesh.material as THREE.MeshBasicMaterial).color.setHex(
       Math.sin(elapsed * 6) > 0 ? 0x34d399 : 0x0e7490,
     );

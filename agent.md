@@ -14,7 +14,7 @@
 ---
 
 ## 2. Commit History & Count
-- **Total Commits:** `18`
+- **Total Commits:** `19`
 - **Recorded History:**
   1. `6338d60` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: initialize Tide & Salvage 3D ocean skimmer game` (`31` files, `8,039` insertions)
   2. `57f45dc` | `2026-12-03` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: polish Tide & Salvage with caustics, coral bloom, combo, dock LED board, radar, and Vitest suite` (`11` files, `670` insertions)
@@ -33,7 +33,8 @@
   15. `1ffe941` | `2026-12-07` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: add pixel skin shading, contact AO, sky cycle, ambient chimes & RIFT telemetry`
   16. `cb07039` | `2026-12-07` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: fix cleared-zone debris, spatial murky water transition, dense coral & unlimited drones`
   17. `4208d34` | `2026-12-08` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `fix: surface coral reefs, clean HUD layout, soften ocean glare, fix Fever & modal resume` | Raised Zone-1 coral clusters above water surface with vibrant density, softened ocean glare & added volumetric shader clouds, rotated initial boat spawn heading into open debris, added instant `[Q]` Hydro Surge fallback, applied Fever multiplier before payout, rebalanced starter Orders, docked Orders safely below top HUD, and resumed sailing cleanly when closing modals.
-  18. `HEAD` (`feat: redesign vessel salvage gear, drones & propellers with Roblox PBR materials & SVG icons`) | `2026-12-13` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Added `src/engine/vesselGearModels.ts` with Roblox `SurfaceAppearance`-style diamond-plate non-skid, brushed marine steel/bronze, and oiled teak PBR textures; upgraded `boatAndProps.ts` and `SkimmerDrone.ts` with multi-vane bow skimmer paddlewheels, 3-blade bronze stern propellers, brass ship helm wheels, captain salvage gaff hooks, and ocean-sky `PMREMGenerator` IBL in `OceanScene.ts`; added `src/components/VesselIcon.tsx` to `ShopModal.tsx` & `HUD.tsx`.
+  18. `aae02f2` | `2026-12-13` | `Ayush Kushwaha <ayushkush880@gmail.com>` | `feat: redesign vessel salvage gear, drones & propellers with Roblox PBR materials & SVG icons` | Added `src/engine/vesselGearModels.ts` with Roblox `SurfaceAppearance`-style diamond-plate non-skid, brushed marine steel/bronze, and oiled teak PBR textures; upgraded `boatAndProps.ts` and `SkimmerDrone.ts` with multi-vane bow skimmer paddlewheels, 3-blade bronze stern propellers, brass ship helm wheels, captain salvage gaff hooks, and ocean-sky `PMREMGenerator` IBL in `OceanScene.ts`; added `src/components/VesselIcon.tsx` to `ShopModal.tsx` & `HUD.tsx`.
+  19. `HEAD` (`feat: upgrade articulated Captain rig, flowing coat-tails, wake plume shader & hydro-drone`) | `2027-01-01` | `Ayush Kushwaha <ayushkush880@gmail.com>` | Rebuilt `SalvageBoatRig` captain (`boatAndProps.ts`) with sculpted non-boxy anatomy, 2-bone articulated arms, 2-segment sea-wind coat-tail cloth physics, GLSL cyan rim shader, and additive stern hydro-wake foam plume shader; rebuilt `SkimmerDrone.ts` with streamlined capsule pontoons, domed gimbal sonar scanner, and animated bow intake rotor.
 
 ---
 
