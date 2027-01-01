@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { DOCK_POS } from './oceanField';
+import { applyRobloxPlasticShader, createRobloxPartGeometry } from './robloxGraphics';
 import { buildBowSkimmerReel, createMarineGearMaterials } from './vesselGearModels';
 
 export type DroneState = 'idle' | 'to_boat' | 'to_dock' | 'returning_bonus';
@@ -31,28 +32,26 @@ export class SkimmerDrone {
     const mats = createMarineGearMaterials(0x22d3ee);
     const hullMat = new THREE.MeshStandardMaterial({
       color: 0x06b6d4,
-      metalness: 0.65,
-      roughness: 0.26,
-      envMapIntensity: 1.3,
+      metalness: 0.25,
+      roughness: 0.3,
+      envMapIntensity: 1.25,
     });
+    applyRobloxPlasticShader(hullMat, { rimHex: 0x7dd3fc, rimStrength: 0.32, studsStrength: 0.45, studScale: 2.5 });
 
-    const hull = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.65, 6, 10), hullMat);
-    hull.rotation.x = Math.PI / 2;
-    hull.scale.set(1.25, 1, 0.62);
+    // Roblox Simulator Hydro-Drone (chamfered brick body + studded deck + twin pontoons)
+    const hull = new THREE.Mesh(createRobloxPartGeometry(0.66, 0.26, 0.96, 0.04), hullMat);
     hull.position.y = 0.16;
     hull.castShadow = true;
     this.root.add(hull);
 
     for (const sx of [-0.46, 0.46]) {
-      const sponson = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.95, 4, 8), mats.gunmetal);
-      sponson.rotation.x = Math.PI / 2;
+      const sponson = new THREE.Mesh(createRobloxPartGeometry(0.16, 0.16, 1.08, 0.03), mats.gunmetal);
       sponson.position.set(sx, 0.12, 0);
       this.root.add(sponson);
     }
 
-    const pod = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), mats.nonSkid);
-    pod.scale.set(1.05, 0.68, 1.15);
-    pod.position.set(0, 0.32, -0.15);
+    const pod = new THREE.Mesh(createRobloxPartGeometry(0.42, 0.24, 0.42, 0.035), mats.nonSkid);
+    pod.position.set(0, 0.34, -0.15);
     this.root.add(pod);
     this.scannerHead = pod;
 
@@ -62,14 +61,14 @@ export class SkimmerDrone {
     this.root.add(miniReel.mount);
 
     this.beaconMesh = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.09, 0),
+      createRobloxPartGeometry(0.16, 0.16, 0.16, 0.025),
       new THREE.MeshBasicMaterial({ color: 0x34d399 }),
     );
     this.beaconMesh.position.set(0, 0.52, 0.32);
     this.root.add(this.beaconMesh);
 
     this.cargoMesh = new THREE.Mesh(
-      new THREE.DodecahedronGeometry(0.24, 0),
+      createRobloxPartGeometry(0.38, 0.24, 0.38, 0.03),
       mats.hazard,
     );
     this.cargoMesh.position.set(0, 0.44, -0.15);

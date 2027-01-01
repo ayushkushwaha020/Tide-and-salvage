@@ -4,6 +4,12 @@ import { CAPTAIN_MAP, VESSEL_MAP } from '../data/gameData';
 import { CaptainId, VesselId } from '../types/game';
 import { DOCK_INTERACT_RADIUS, DOCK_POS } from './oceanField';
 import {
+  applyRobloxPlasticShader,
+  createRobloxFaceTexture,
+  createRobloxHeadGeometry,
+  createRobloxPartGeometry,
+} from './robloxGraphics';
+import {
   createDockPlankTexture,
   createMinecraftPlankTexture,
   DockDisplayBoard,
@@ -122,33 +128,27 @@ export class SalvageBoatRig {
     this.captainTex = createUniformTexture(def.coatColor, def.accentColor);
     this.captainSkinTex = createSkinPixelTexture(def.skinColor);
 
-    const applyRim = (mat: THREE.MeshStandardMaterial, rimHex: number, strength = 0.65) => {
-      const col = new THREE.Color(rimHex);
-      mat.customProgramCacheKey = () => `tas-rim-${rimHex}-${strength.toFixed(2)}`;
-      mat.onBeforeCompile = (shader) => {
-        shader.uniforms.uRimColor = { value: col };
-        shader.uniforms.uRimStrength = { value: strength };
-        shader.fragmentShader = shader.fragmentShader
-          .replace(
-            '#include <common>',
-            `#include <common>\nuniform vec3 uRimColor;\nuniform float uRimStrength;`,
-          )
-          .replace(
-            '#include <dithering_fragment>',
-            `float f = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 2.6);\ngl_FragColor.rgb += uRimColor * f * uRimStrength;\n#include <dithering_fragment>`,
-          );
-      };
+    const applyRim = (mat: THREE.MeshStandardMaterial, rimHex: number, strength = 0.28) => {
+      applyRobloxPlasticShader(mat, {
+        rimHex,
+        rimStrength: strength,
+        studsStrength: 0.38,
+        studScale: 2.6,
+      });
     };
 
-    const coatMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: this.captainTex, roughness: 0.58, metalness: 0.1 });
-    applyRim(coatMat, 0x38bdf8, 0.72);
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: this.captainSkinTex, roughness: 0.72 });
-    const pantsMat = new THREE.MeshStandardMaterial({ color: def.pantsColor, roughness: 0.74 });
-    const hatMat = new THREE.MeshStandardMaterial({ color: def.hatColor, roughness: 0.45, metalness: 0.2 });
-    const accentMat = new THREE.MeshStandardMaterial({ color: def.accentColor, roughness: 0.4, metalness: 0.35 });
-    const bootMat = new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.6, metalness: 0.2 });
+    const coatMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: this.captainTex, roughness: 0.38, metalness: 0.08 });
+    applyRim(coatMat, 0x38bdf8, 0.32);
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: this.captainSkinTex, roughness: 0.42 });
+    const pantsMat = new THREE.MeshStandardMaterial({ color: def.pantsColor, roughness: 0.46 });
+    const hatMat = new THREE.MeshStandardMaterial({ color: def.hatColor, roughness: 0.32, metalness: 0.16 });
+    applyRim(hatMat, 0xfef08a, 0.25);
+    const accentMat = new THREE.MeshStandardMaterial({ color: def.accentColor, roughness: 0.32, metalness: 0.25 });
+    const bootMat = new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.45, metalness: 0.16 });
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
     const whiteMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+    void eyeMat;
+    void whiteMat;
 
     const isSkiff = this.currentVessel === 'skiff';
     const scale = VESSEL_MAP[this.currentVessel].isMotorized
@@ -156,28 +156,27 @@ export class SalvageBoatRig {
       : 0.96;
     this.captainGroup.position.set(0, isSkiff ? 0.28 : 0.62 * scale, isSkiff ? 0.36 : 0.85 * scale);
 
-    for (const lx of [-0.13, 0.13]) {
-      const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.16, 4, 8), pantsMat);
-      thigh.position.set(lx, 0.26, 0);
-      const boot = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.1, 4, 8), bootMat);
-      boot.rotation.x = Math.PI / 2;
-      boot.position.set(lx, 0.07, -0.02);
-      this.captainGroup.add(thigh, boot);
+    // Classic Roblox R15 Captain Legs & Boots
+    for (const lx of [-0.12, 0.12]) {
+      const leg = new THREE.Mesh(createRobloxPartGeometry(0.19, 0.36, 0.19, 0.025), pantsMat);
+      leg.position.set(lx, 0.25, 0);
+      const boot = new THREE.Mesh(createRobloxPartGeometry(0.21, 0.11, 0.24, 0.02), bootMat);
+      boot.position.set(lx, 0.06, -0.02);
+      this.captainGroup.add(leg, boot);
     }
 
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.22, 6, 10), coatMat);
-    torso.scale.set(1.08, 1, 0.68);
+    // Classic Roblox R15 Torso (`2:2:1` stud proportions) + Sea-Wind Coat-Tails
+    const torso = new THREE.Mesh(createRobloxPartGeometry(0.46, 0.5, 0.26, 0.03), coatMat);
     torso.position.set(0, 0.68, 0);
     torso.castShadow = true;
     this.captainGroup.add(torso);
 
-    // Flowing Sea-Wind Oilskin Coat-Tail Ribbon (2 articulated segments)
     let cParent: THREE.Object3D = this.captainGroup;
     this.captainCoatSegs = [];
     for (let s = 0; s < 2; s++) {
       const seg = new THREE.Group();
-      seg.position.set(0, s === 0 ? 0.62 : -0.22, s === 0 ? 0.16 : 0);
-      const flap = new THREE.Mesh(new THREE.BoxGeometry(0.36 - s * 0.05, 0.24, 0.03), accentMat);
+      seg.position.set(0, s === 0 ? 0.62 : -0.22, s === 0 ? 0.15 : 0);
+      const flap = new THREE.Mesh(createRobloxPartGeometry(0.36 - s * 0.04, 0.24, 0.04, 0.01), accentMat);
       flap.position.y = -0.11;
       seg.add(flap);
       cParent.add(seg);
@@ -185,69 +184,68 @@ export class SalvageBoatRig {
       cParent = seg;
     }
 
+    // Authentic Roblox Rounded-Cylinder SpecialMesh Head (`MeshType=0`) + Classic Face Decal
     this.captainHead = new THREE.Group();
     this.captainHead.position.set(0, 0.94, 0);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), skinMat);
-    head.scale.set(0.95, 1.06, 0.98);
+    const head = new THREE.Mesh(createRobloxHeadGeometry(0.19, 0.35), skinMat);
     head.position.y = 0.18;
     head.castShadow = true;
     this.captainHead.add(head);
 
     if (def.headStyle === 'helmet') {
-      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), hatMat);
+      const dome = new THREE.Mesh(createRobloxPartGeometry(0.42, 0.38, 0.42, 0.06), hatMat);
       dome.position.y = 0.19;
       const glass = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.13, 0.13, 0.06, 12),
+        createRobloxPartGeometry(0.28, 0.18, 0.06, 0.02),
         new THREE.MeshBasicMaterial({ color: 0x22d3ee }),
       );
-      glass.rotation.x = Math.PI / 2;
-      glass.position.set(0, 0.19, -0.2);
+      glass.position.set(0, 0.2, -0.21);
       this.captainHead.add(dome, glass);
     } else {
-      for (const ex of [-0.075, 0.075]) {
-        const ew = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.05, 0.03), whiteMat);
-        ew.position.set(ex, 0.2, -0.16);
-        const ep = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.042, 0.035), eyeMat);
-        ep.position.set(ex, 0.2, -0.165);
-        this.captainHead.add(ew, ep);
-      }
+      const faceDecal = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.28, 0.26),
+        new THREE.MeshBasicMaterial({ map: createRobloxFaceTexture('smile'), transparent: true }),
+      );
+      faceDecal.rotation.y = Math.PI;
+      faceDecal.position.set(0, 0.18, -0.195);
+      this.captainHead.add(faceDecal);
+
       if (def.headStyle === 'souwester') {
-        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.05, 12), hatMat);
-        brim.position.set(0, 0.34, 0.02);
-        const crown = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), hatMat);
-        crown.scale.set(1, 0.72, 1);
-        crown.position.y = 0.39;
+        const brim = new THREE.Mesh(createRobloxPartGeometry(0.54, 0.06, 0.54, 0.02), hatMat);
+        brim.position.set(0, 0.35, 0.02);
+        const crown = new THREE.Mesh(createRobloxPartGeometry(0.38, 0.16, 0.38, 0.03), hatMat);
+        crown.position.y = 0.42;
         this.captainHead.add(brim, crown);
       } else if (def.headStyle === 'cap') {
-        const cap = new THREE.Mesh(new THREE.SphereGeometry(0.185, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), hatMat);
-        cap.position.y = 0.26;
-        const bill = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.035, 0.16), accentMat);
-        bill.position.set(0, 0.31, -0.2);
-        const shades = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.07, 0.05), eyeMat);
-        shades.position.set(0, 0.2, -0.17);
+        const cap = new THREE.Mesh(createRobloxPartGeometry(0.4, 0.14, 0.4, 0.03), hatMat);
+        cap.position.y = 0.35;
+        const bill = new THREE.Mesh(createRobloxPartGeometry(0.32, 0.04, 0.18, 0.01), accentMat);
+        bill.position.set(0, 0.32, -0.22);
+        const shades = new THREE.Mesh(createRobloxPartGeometry(0.28, 0.07, 0.05, 0.01), eyeMat);
+        shades.position.set(0, 0.21, -0.19);
         this.captainHead.add(cap, bill, shades);
       } else {
-        const beard = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.22, 6), bootMat);
-        beard.rotation.x = Math.PI;
-        beard.position.set(0, 0.02, -0.12);
-        const tricornBase = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.08, 3), hatMat);
+        const beard = new THREE.Mesh(createRobloxPartGeometry(0.32, 0.14, 0.16, 0.02), bootMat);
+        beard.position.set(0, 0.04, -0.12);
+        const tricornBase = new THREE.Mesh(createRobloxPartGeometry(0.5, 0.1, 0.48, 0.025), hatMat);
         tricornBase.position.y = 0.37;
-        const tricornTrim = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), accentMat);
-        tricornTrim.position.y = 0.4;
+        const tricornTrim = new THREE.Mesh(createRobloxPartGeometry(0.3, 0.12, 0.28, 0.02), accentMat);
+        tricornTrim.position.y = 0.42;
         this.captainHead.add(beard, tricornBase, tricornTrim);
       }
     }
     this.captainGroup.add(this.captainHead);
 
+    // Classic Roblox R15 Captain Arms
     const makeCaptainArm = (xOffset: number, attachGaff: boolean) => {
       const arm = new THREE.Group();
-      arm.position.set(xOffset, 0.86, 0);
-      const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.14, 4, 8), coatMat);
+      arm.position.set(xOffset, 0.88, 0);
+      const upper = new THREE.Mesh(createRobloxPartGeometry(0.17, 0.24, 0.17, 0.025), coatMat);
       upper.position.y = -0.12;
       const elbow = new THREE.Group();
       elbow.position.y = -0.22;
-      elbow.rotation.x = -0.45;
-      const forearm = new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.14, 4, 8), accentMat);
+      elbow.rotation.x = -0.35;
+      const forearm = new THREE.Mesh(createRobloxPartGeometry(0.16, 0.22, 0.16, 0.025), accentMat);
       forearm.position.y = -0.11;
       elbow.add(forearm);
       if (attachGaff) {

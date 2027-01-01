@@ -917,9 +917,10 @@ export class OceanScene {
           float w2 = sin((wXZ.x * 0.72 - wXZ.y * 0.64) + cos(wXZ.x * 0.35) - uTime * 1.9);
           float caustic = smoothstep(0.32, 0.95, 0.5 + 0.28 * w1 + 0.22 * w2);
           vec3 viewDirW = normalize(cameraPosition - vOceanWorldPos);
-          float fresnel = pow(1.0 - clamp(viewDirW.y, 0.0, 1.0), 3.0);
-          vec3 skyTint = mix(vec3(0.30, 0.68, 0.94), vec3(0.20, 0.26, 0.20), dirtFactor);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, skyTint, fresnel * (0.34 - 0.14 * dirtFactor));
+          // Calibrated to Roblox SmoothWaterFSUnified Fresnel reflection curve: clamp(0.78 - 2.5*dot, 0, 1) + 0.30
+          float rbxFresnel = (clamp(0.78 - 2.5 * abs(viewDirW.y), 0.0, 1.0) + 0.30) * 0.48;
+          vec3 skyTint = mix(vec3(0.42, 0.78, 0.98), vec3(0.20, 0.26, 0.20), dirtFactor);
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, skyTint, rbxFresnel * (1.0 - 0.35 * dirtFactor));
           gl_FragColor.rgb += vec3(0.08, 0.26, 0.32) * caustic * (0.36 * (1.0 - dirtFactor * 0.78));
           vec3 waveN = normalize(vec3(w1 * 0.11, 1.0, w2 * 0.11));
           vec3 halfV = normalize(uSunDir + viewDirW);
